@@ -300,6 +300,11 @@ accounts:
   role: "הרשאה"
   empty: "אין משתמשים להצגה"
   role_changed: "עדכון הרשאת משתמש"
+  approve: "אישור משתמש"
+  role_saved: "הרשאת המשתמש נשמרה."
+  resend_verification: "שליחה חוזרת של מייל אימות"
+  verification_resent: "מייל האימות נשלח שוב."
+  verification_requested: "בקשת שליחה חוזרת של מייל אימות"
 
 delivery:
   title: "מכסות והתראות"

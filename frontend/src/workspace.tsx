@@ -74,6 +74,7 @@ const actionNames: Record<string, string> = {
   form_published: t('audit.form_published'), event_archived: t('audit.event_deactivated'), event_deleted: t('audit.event_deleted'),
   event_activated: t('audit.event_activated'), event_deactivated: t('audit.event_deactivated'), request_deleted: t('requests.delete'),
   person_created: t('audit.person_created'), person_updated: t('audit.person_updated'), branding_updated: t('audit.branding_updated'),
+  account_verification_requested: t('accounts.verification_requested'),
   account_role_changed: t('accounts.role_changed'), delivery_settings_changed: t('delivery.settings_changed'),
   phone_link_changed: t('whatsapp.phone_updated'),
 };

@@ -491,7 +491,7 @@ def test_admin_can_soft_delete_pending_and_existing_requests(demo):
 def test_signup_verification_and_approval(demo, monkeypatch):
     from app import accounts
 
-    app, _ = demo
+    app, owner = demo
     deliveries = []
     monkeypatch.setenv("RESEND_API_KEY", "test")
     monkeypatch.setenv("EMAIL_FROM", "test@example.invalid")
@@ -512,7 +512,17 @@ def test_signup_verification_and_approval(demo, monkeypatch):
     dashboard = admin(app)
     [account] = dashboard.get("/api/admin/accounts").json()
     route = f"/api/admin/accounts/{account['id']}"
+    resend = route + "/verification"
     assert dashboard.patch(route, json={"role": "viewer"}).status_code == 409
+    assert user.post(resend).status_code == 401
+    assert dashboard.post(resend).status_code == 429
+    with psycopg.connect(owner) as db:
+        db.execute("UPDATE admins SET verification_sent_at = now() - interval '6 minutes' WHERE id = %s",
+                   (account["id"],))
+    assert dashboard.post(resend).status_code == 200
+    assert len(deliveries) == 2
+    assert user.post("/api/auth/verify", json={"token": token}).status_code == 422
+    token = deliveries[-1][2].split("#token=")[1][:43]
     assert user.post("/api/auth/verify", json={"token": token}).status_code == 200
     assert user.post("/api/auth/verify", json={"token": token}).status_code == 422
     assert user.post("/api/auth/login", json=credentials).status_code == 403
@@ -522,6 +532,7 @@ def test_signup_verification_and_approval(demo, monkeypatch):
     user.headers["X-CSRF-Token"] = login.json()["csrf"]
     assert user.get("/api/admin/dashboard").status_code == 200
     assert user.get("/api/admin/accounts").status_code == 403
+    assert user.post(resend).status_code == 403
     assert user.patch(route, json={"role": "creator"}).status_code == 403
     person = dashboard.get("/api/admin/people").json()[0]
     event = dashboard.get("/api/admin/event-types").json()[0]

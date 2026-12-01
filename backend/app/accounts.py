@@ -37,18 +37,33 @@ class DeliverySettings(BaseModel):
     alert_email: str = Field(max_length=254, pattern=r"^$|" + EMAIL_PATTERN)
 
 
+def issue_verification(db, account_id):
+    token = secrets.token_urlsafe(32)
+    db.execute("""
+        UPDATE admins SET email_token_hash = %s, email_token_expires = now() + interval '24 hours',
+                          verification_sent_at = now() WHERE id = %s
+    """, (digest(token), account_id))
+    return token
+
+
+def deliver_verification(email, token):
+    link = os.environ["APP_ORIGIN"] + "/verify-email#token=" + token
+    if not send_email(email, t("accounts.verification_subject"),
+                      t("accounts.verification_body", link=link)):
+        raise http_error(503, "accounts.email_failed")
+
+
 @router.post("/auth/signup", status_code=202)
 def signup(body: Signup, request: Request):
     require_origin(request)
     if not mail_configured():
         raise http_error(503, "accounts.email_unavailable")
-    token = secrets.token_urlsafe(32)
     with connect() as db:
         db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 461210))", (body.email,))
         account = db.execute("""
             SELECT id, role, password_hash, verified_at,
                    verification_sent_at > now() - interval '5 minutes' AS recently_attempted
-            FROM admins WHERE username = %s
+            FROM admins WHERE username = %s FOR UPDATE
         """, (body.email,)).fetchone()
         if account:
             try:
@@ -66,14 +81,8 @@ def signup(body: Signup, request: Request):
                 INSERT INTO admins (username, password_hash, role) VALUES (%s, %s, 'pending')
                 RETURNING id
             """, (body.email, hash_password(body.password))).fetchone()
-        db.execute("""
-            UPDATE admins SET email_token_hash = %s, email_token_expires = now() + interval '24 hours',
-                              verification_sent_at = now() WHERE id = %s
-        """, (digest(token), account["id"]))
-    origin = os.environ["APP_ORIGIN"]
-    if not send_email(body.email, t("accounts.verification_subject"),
-                      t("accounts.verification_body", link=origin + "/verify-email#token=" + token)):
-        raise http_error(503, "accounts.email_failed")
+        token = issue_verification(db, account["id"])
+    deliver_verification(body.email, token)
     return {"ok": True}
 
 
@@ -115,6 +124,33 @@ def approve_account(account_id: int, body: Approval, request: Request):
         if not account:
             raise http_error(409, "accounts.must_verify")
         audit(db, "admin", admin["admin_id"], "account_role_changed", account_id)
+    return {"ok": True}
+
+
+@router.post("/admin/accounts/{account_id}/verification")
+def resend_verification(account_id: int, request: Request):
+    with connect() as db:
+        admin = require_session(db, request, ADMIN_COOKIE, write=True)
+        if not 0 < account_id < 2**63:
+            raise http_error(404, "accounts.account_not_found")
+        account = db.execute("""
+            SELECT username, verified_at,
+                   verification_sent_at > now() - interval '5 minutes' AS recently_attempted
+            FROM admins WHERE id = %s AND role = 'pending' FOR UPDATE
+        """, (account_id,)).fetchone()
+        if not account:
+            raise http_error(404, "accounts.account_not_found")
+        if account["verified_at"]:
+            raise http_error(409, "accounts.already_verified")
+        if account["recently_attempted"]:
+            raise http_error(429, "accounts.email_retry_later")
+        if not mail_configured():
+            raise http_error(503, "accounts.email_unavailable")
+        if not reserve_email(db):
+            raise http_error(429, "accounts.email_quota")
+        token = issue_verification(db, account_id)
+        audit(db, "admin", admin["admin_id"], "account_verification_requested", account_id)
+    deliver_verification(account["username"], token)
     return {"ok": True}
 
 

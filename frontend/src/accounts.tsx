@@ -7,7 +7,8 @@ import { useTablePagination } from './table-pagination';
 
 export type Role = 'admin' | 'viewer' | 'creator';
 export type Session = { csrf: string; role: Role };
-type Account = { id: number; email: string; role: Exclude<Role, 'admin'> | 'pending'; verified_at: string | null };
+type AssignableRole = Exclude<Role, 'admin'>;
+type Account = { id: number; email: string; role: AssignableRole | 'pending'; verified_at: string | null };
 type Usage = {
   alert_email: string; whatsapp: number; whatsapp_limit: number;
   email_day: number; email_day_limit: number; email_month: number; email_month_limit: number;
@@ -55,26 +56,37 @@ export function UserAccounts({ csrf }: { csrf: string }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<number>();
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [chosenRoles, setChosenRoles] = useState<Partial<Record<number, AssignableRole>>>({});
   const pagination = useTablePagination(rows, loading);
   async function load() {
+    setLoading(true);
+    setError('');
     try { setRows(await api<Account[]>('/admin/accounts')); }
     catch (failure) { setError(errorText(failure)); }
     finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
-  async function changeRole(id: number, role: Exclude<Role, 'admin'>) {
+  async function accountAction(id: number, role?: AssignableRole) {
     setError('');
+    setSuccess('');
     setBusy(id);
     try {
-      await api('/admin/accounts/' + id, { method: 'PATCH', body: { role }, csrf });
+      const route = '/admin/accounts/' + id;
+      await api(role ? route : route + '/verification', role
+        ? { method: 'PATCH', body: { role }, csrf }
+        : { method: 'POST', csrf });
       await load();
+      setSuccess(t(role ? 'accounts.role_saved' : 'accounts.verification_resent'));
     } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(undefined); }
   }
-  return <Card title={t('accounts.title')}>
+  return <Card title={t('accounts.title')} extra={
+    <Button onClick={load} loading={loading} disabled={busy !== undefined}>{t('common.refresh')}</Button>}>
     {error && <Alert className="notice" type="error" showIcon message={error} />}
+    {success && <Alert className="notice" type="success" showIcon message={success} />}
     <Table rowKey="id" loading={loading} dataSource={pagination.rows} pagination={false}
-      footer={() => pagination.footer} scroll={{ x: 570 }}
+      footer={() => pagination.footer} scroll={{ x: 740 }}
       locale={{ emptyText: <NoResults text={t('accounts.empty')} /> }}
       columns={[
         { title: t('accounts.email'), render: (_, row) => <bdi dir="ltr">{row.email}</bdi> },
@@ -83,9 +95,19 @@ export function UserAccounts({ csrf }: { csrf: string }) {
         { title: t('accounts.role'), render: (_, row) => <Select
           aria-label={t('accounts.choose_role') + ' ' + row.email}
           placeholder={t('accounts.choose_role')} virtual={false} className="full-width"
-          value={row.role === 'pending' ? undefined : row.role} disabled={!row.verified_at || busy !== undefined}
-          loading={busy === row.id} onChange={role => changeRole(row.id, role)}
+          value={chosenRoles[row.id] ?? (row.role === 'pending' ? undefined : row.role)}
+          disabled={!row.verified_at || busy !== undefined}
+          onChange={role => setChosenRoles(current => ({ ...current, [row.id]: role }))}
           options={(['viewer', 'creator'] as const).map(value => ({ value, label: t('accounts.' + value) }))} /> },
+        { title: t('common.actions'), render: (_, row) => {
+          const role = chosenRoles[row.id];
+          return row.verified_at ? <Button type="primary" loading={busy === row.id}
+            disabled={!role || role === row.role || busy !== undefined}
+            onClick={() => accountAction(row.id, role)}>
+            {t(row.role === 'pending' ? 'accounts.approve' : 'common.save')}
+          </Button> : <Button loading={busy === row.id} disabled={busy !== undefined}
+            onClick={() => accountAction(row.id)}>{t('accounts.resend_verification')}</Button>;
+        } },
       ]} />
   </Card>;
 }
