@@ -47,19 +47,21 @@ def signup(body: Signup, request: Request):
         db.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 461210))", (body.email,))
         account = db.execute("""
             SELECT id, role, password_hash, verified_at,
-                   verification_sent_at > now() - interval '5 minutes' AS recently_sent
+                   verification_sent_at > now() - interval '5 minutes' AS recently_attempted
             FROM admins WHERE username = %s
         """, (body.email,)).fetchone()
-        if account and (account["role"] != "pending" or account["verified_at"] or account["recently_sent"]):
-            return {"ok": True}
-        if not reserve_email(db):
-            raise http_error(429, "accounts.email_quota")
         if account:
             try:
                 verify_password(account["password_hash"], body.password)
             except VerificationError:
-                raise http_error(401, "errors.invalid_credentials") from None
-        else:
+                return {"ok": True}
+            if account["role"] != "pending" or account["verified_at"]:
+                raise http_error(409, "accounts.already_verified")
+            if account["recently_attempted"]:
+                raise http_error(429, "accounts.email_retry_later")
+        if not reserve_email(db):
+            raise http_error(429, "accounts.email_quota")
+        if not account:
             account = db.execute("""
                 INSERT INTO admins (username, password_hash, role) VALUES (%s, %s, 'pending')
                 RETURNING id

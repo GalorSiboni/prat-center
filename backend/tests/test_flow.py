@@ -502,6 +502,10 @@ def test_signup_verification_and_approval(demo, monkeypatch):
     assert user.post("/api/auth/login", json=credentials).status_code == 403
     [delivery] = deliveries
     assert delivery[0] == credentials["username"]
+    retry = user.post("/api/auth/signup", json={"email": credentials["username"], "password": credentials["password"]})
+    assert retry.status_code == 429
+    assert retry.json()["code"] == "accounts.email_retry_later"
+    assert len(deliveries) == 1
     token = delivery[2].split("#token=")[1][:43]
     assert len(token) == 43
 
