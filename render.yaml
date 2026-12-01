@@ -11,6 +11,8 @@ services:
         value: https://prat-center.pages.dev
       - key: COOKIE_SECURE
         value: "true"
+      - key: BRANDING_IN_DATABASE
+        value: "true"
       - key: SIMULATOR_ENABLED
         value: "false"
       - key: ADMIN_USERNAME

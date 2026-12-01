@@ -13,8 +13,12 @@ def logo_path(key):
     return Path(os.getenv("BRANDING_DIR", DEFAULT_FOLDER)) / key
 
 
+def logo_digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 def save_logo(data):
-    key = hashlib.sha256(data).hexdigest()
+    key = logo_digest(data)
     path = logo_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file():

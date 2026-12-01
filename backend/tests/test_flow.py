@@ -598,3 +598,19 @@ def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
     assert client.post("/api/auth/signup", json={
         "email": "quota@example.invalid", "password": "a-long-password",
     }).status_code == 429
+
+
+def test_hosted_logo_survives_without_a_local_file(demo, monkeypatch, tmp_path):
+    monkeypatch.setenv("BRANDING_IN_DATABASE", "true")
+    monkeypatch.setenv("BRANDING_DIR", str(tmp_path))
+    app, _ = demo
+    client = admin(app)
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR8sAAAAASUVORK5CYII="
+    result = client.put("/api/admin/branding", json={"name": "צוות פרט", "logo_action": "replace", "logo": png})
+    assert result.status_code == 200, result.text
+    assert result.json()["has_logo"]
+    assert list(tmp_path.iterdir()) == []
+    public = browser(app)
+    assert public.get("/api/branding/logo").content.startswith(b"\x89PNG")
+    assert client.put("/api/admin/branding", json={"name": "צוות פרט", "logo_action": "remove"}).status_code == 200
+    assert public.get("/api/branding/logo").status_code == 404

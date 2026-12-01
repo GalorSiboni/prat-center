@@ -7,8 +7,9 @@ from pydantic import BaseModel, Field
 
 from .i18n import http_error
 from .auth import ADMIN_COOKIE, require_session
+from .config import enabled
 from .db import audit, connect
-from .logo_storage import load_logo, save_logo
+from .logo_storage import load_logo, logo_digest, save_logo
 
 router = APIRouter()
 MAX_LOGO_BYTES = 1024 * 1024
@@ -36,9 +37,10 @@ def decode_logo(encoded):
 
 def branding(db):
     return db.execute("""
-        SELECT name, logo_key IS NOT NULL AS has_logo, logo_key AS logo_revision
+        SELECT name, (logo_data IS NOT NULL OR (NOT %s AND logo_key IS NOT NULL)) AS has_logo,
+               logo_key AS logo_revision
         FROM workspace_branding WHERE id
-    """).fetchone()
+    """, (enabled("BRANDING_IN_DATABASE"),)).fetchone()
 
 
 @router.get("/api/branding")
@@ -50,11 +52,15 @@ def read_branding():
 @router.get("/api/branding/logo")
 def read_logo():
     with connect() as db:
-        row = db.execute("SELECT logo_key, logo_type FROM workspace_branding WHERE id").fetchone()
+        row = db.execute("SELECT logo_key, logo_type, logo_data FROM workspace_branding WHERE id").fetchone()
     if row["logo_key"] is None:
         raise http_error(404, "errors.logo_absent")
+    data = row["logo_data"]
     try:
-        data = load_logo(row["logo_key"])
+        if data is None:
+            if enabled("BRANDING_IN_DATABASE"):
+                raise FileNotFoundError
+            data = load_logo(row["logo_key"])
     except FileNotFoundError:
         raise http_error(404, "errors.logo_file_missing") from None
     except OSError:
@@ -73,12 +79,15 @@ def update_branding(body: BrandingUpdate, request: Request):
             db.execute("UPDATE workspace_branding SET name = %s WHERE id", (body.name.strip(),))
         else:
             logo, logo_type = decode_logo(body.logo) if body.logo_action == "replace" else (None, None)
+            store_in_database = enabled("BRANDING_IN_DATABASE")
+            key = None
             try:
-                key = save_logo(logo) if logo is not None else None
+                if logo is not None:
+                    key = logo_digest(logo) if store_in_database else save_logo(logo)
             except OSError:
                 raise http_error(500, "errors.logo_write_failed") from None
             db.execute("""
-                UPDATE workspace_branding SET name = %s, logo_key = %s, logo_type = %s WHERE id
-            """, (body.name.strip(), key, logo_type))
+                UPDATE workspace_branding SET name = %s, logo_key = %s, logo_type = %s, logo_data = %s WHERE id
+            """, (body.name.strip(), key, logo_type, logo if store_in_database else None))
         audit(db, "admin", admin["admin_id"], "branding_updated", 1)
         return branding(db)
