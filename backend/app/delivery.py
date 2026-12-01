@@ -2,7 +2,7 @@ import json
 import logging
 import os
 from datetime import datetime
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -54,13 +54,16 @@ def post_json(url, key, payload):
     request = Request(url, json.dumps(payload).encode(), {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
+        "User-Agent": "prat-center/1.0",
     }, method="POST")
     try:
         with urlopen(request, timeout=8):
             return True
-    except (URLError, TimeoutError, OSError):
-        LOGGER.warning("Outbound delivery failed for %s", url.split("/")[2])
-        return False
+    except HTTPError as error:
+        LOGGER.warning("Outbound delivery rejected by %s (HTTP %s)", request.host, error.code)
+    except (URLError, TimeoutError, OSError) as error:
+        LOGGER.warning("Outbound delivery to %s failed (%s)", request.host, type(error).__name__)
+    return False
 
 
 def send_email(recipient, subject, message):
