@@ -7,6 +7,7 @@ app:
   description: "סביבת עבודה לניהול בקשות"
   name: "מרכז פרט"
   navigation: "ניווט ראשי"
+  open_menu: "פתיחת תפריט ניווט"
   settings: "הגדרות"
   title: "מרכז פרט | ניהול בקשות"
 

@@ -1,5 +1,5 @@
 import { isolateReference, t } from './i18n';
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined } from '@ant-design/icons';
 import { createPortal } from 'react-dom';
 import {
@@ -65,7 +65,7 @@ function Login({ onLogin }: { onLogin: (session: Session) => void }) {
 
 export function Admin({ path, branding, onBrandingUpdate, brandError, reloadBranding, sidebarActions, onRole }: {
   path: string; branding: Branding | null; onBrandingUpdate: (value: Branding) => void;
-  brandError: string; reloadBranding: () => void; sidebarActions: RefObject<HTMLDivElement | null>; onRole: (role: Role | null) => void;
+  brandError: string; reloadBranding: () => void; sidebarActions: HTMLDivElement | null; onRole: (role: Role | null) => void;
 }) {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   function setIdentity(value: Session | null) {
@@ -104,9 +104,9 @@ export function Admin({ path, branding, onBrandingUpdate, brandError, reloadBran
     }
   }
   return <>
-    {sidebarActions.current && createPortal(
+    {sidebarActions && createPortal(
       <Button type="text" danger onClick={logout} loading={logoutBusy}>{t('auth.logout')}</Button>,
-      sidebarActions.current,
+      sidebarActions,
     )}
     {logoutError && <Alert type="error" showIcon message={logoutError} className="notice" />}
     {path === '/requests' ? <Requests csrf={csrf} role={role} onLogout={() => setIdentity(null)} /> :
