@@ -110,8 +110,15 @@ def process_message(message, config):
         period = whatsapp_period()
         used = reserve(db, "whatsapp", period, WA_LIMIT)
         if used is not None:
-            if message.get("type") == "text":
+            kind = message.get("type")
+            if kind == "text":
                 reply = reply_to(db, "+" + sender, message.get("text", {}).get("body", ""))
+            elif kind == "interactive":
+                selection = message.get("interactive", {})
+                if selection.get("type") in {"button_reply", "list_reply"}:
+                    action = selection.get(selection["type"], {}).get("id")
+                    if isinstance(action, str):
+                        reply = reply_to(db, "+" + sender, action=action)
             else:
                 reply = t("whatsapp.unsupported")
         if used in (WA_LIMIT, None):
@@ -120,15 +127,15 @@ def process_message(message, config):
     if reply and time.time() - timestamp < SERVICE_WINDOW:
         url = f'https://graph.facebook.com/{config["GRAPH_VERSION"]}/{config["PHONE_NUMBER_ID"]}/messages'
         post_json(url, config["ACCESS_TOKEN"], {
-            "messaging_product": "whatsapp", "to": sender, "type": "text",
+            "messaging_product": "whatsapp", "to": sender,
             "context": {"message_id": message_id},
-            "text": {"body": reply[:4096], "preview_url": False},
+            **(reply if isinstance(reply, dict) else {"type": "text", "text": {"body": reply[:4096]}}),
         })
     if alert:
         send_email(alert, t("delivery.quota_alert_subject"), t("delivery.quota_alert_body"))
 
 
-def reply_to(db, phone, message):
+def reply_to(db, phone, message="", *, action=None):
     actor = db.execute("""
         SELECT a.id AS account_id, a.person_id FROM phone_links l
         JOIN requester_accounts a ON a.id = l.account_id
@@ -143,37 +150,74 @@ def reply_to(db, phone, message):
     if len(message) > 2000:
         return t("errors.answer_too_long", limit=2000)
     step = state["step"]
+    revision = state["revision"]
+    page = 0
     try:
         with db.transaction():
-            if message == "0" or step in {"done", "unavailable", "answer", "summary"}:
-                state = bot.apply(db, actor, "menu", state["revision"], None)
-            elif step == "menu" and message in {"1", "2"}:
-                state = bot.apply(db, actor, "start" if message == "1" else "lookup", state["revision"], None)
-            elif step == "events" and re.fullmatch(r"[0-9]{1,19}", message):
-                state = bot.apply(db, actor, "select", state["revision"], int(message))
-            elif step == "free_text":
-                state = bot.apply(db, actor, "submit", state["revision"], state["attempt_id"], message)
-            elif step == "lookup" and message:
-                state = bot.apply(db, actor, "reference", state["revision"], message.upper())
+            if action == "menu" or step in {"done", "unavailable", "answer", "summary"}:
+                state = bot.apply(db, actor, "menu", revision, None)
+            elif step == "menu" and action in {"start", "lookup"}:
+                state = bot.apply(db, actor, action, revision, None)
+            elif step == "events" and action and re.fullmatch(r"event:[0-9]{1,19}", action):
+                state = bot.apply(db, actor, "select", revision, int(action.split(":")[1]))
+            elif step == "free_text" and action is None:
+                state = bot.apply(db, actor, "submit", revision, state["attempt_id"], message)
+            elif step == "lookup" and action and action.startswith("request:"):
+                result = bot.apply(db, actor, "reference", revision, action.removeprefix("request:"))
+                row = result["requests"][0]
+                return back_button(f'{row["reference"]} · {row["event_type"]} · {t("status." + row["status"])}')
+            elif step in {"events", "lookup"} and action and re.fullmatch(r"page:[0-9]{1,9}", action):
+                page = int(action.split(":")[1])
     except bot.BotError as error:
-        return error.message + "\n" + t("whatsapp.back")
+        return back_button(error.message)
     except UniqueViolation:
-        return t("errors.active_request_exists") + "\n" + t("whatsapp.back")
-    return describe(state)
+        return back_button(t("errors.active_request_exists"))
+    return describe(state, page)
 
 
-def describe(state):
+def interactive(kind, body, action):
+    return {"type": "interactive", "interactive": {"type": kind, "body": {"text": body}, "action": action}}
+
+
+def buttons(body, choices):
+    return interactive("button", body, {"buttons": [
+        {"type": "reply", "reply": {"id": key, "title": label}} for key, label in choices
+    ]})
+
+
+def back_button(body):
+    return buttons(body, [("menu", t("whatsapp.back"))])
+
+
+def choice_list(body, choices, page):
+    # Keep three of WhatsApp's ten rows available for navigation.
+    page_size = 7
+    page = min(page, (len(choices) - 1) // page_size)
+    start = page * page_size
+    rows = choices[start:start + page_size]
+    if page:
+        rows.append({"id": f"page:{page - 1}", "title": t("pagination.previous")})
+    if start + page_size < len(choices):
+        rows.append({"id": f"page:{page + 1}", "title": t("pagination.next")})
+    rows.append({"id": "menu", "title": t("whatsapp.back")})
+    return interactive("list", body, {"button": t("whatsapp.show_choices"), "sections": [{"rows": rows}]})
+
+
+def describe(state, page=0):
     match state["step"]:
         case "events":
-            entries = "\n".join(f'{event["id"]}. {event["name"]}' for event in state["events"])
-            return t("whatsapp.select", events=entries[:3500]) if entries else t("chat.no_events") + "\n" + t("whatsapp.back")
+            choices = [{"id": f'event:{row["id"]}', "title": row["name"][:24],
+                        **({"description": row["name"][:72]} if len(row["name"]) > 24 else {})}
+                       for row in state["events"]]
+            return choice_list(t("whatsapp.select"), choices, page) if choices else back_button(t("chat.no_events"))
         case "free_text":
-            return t("chat.describe_request") + "\n" + t("whatsapp.back")
+            return back_button(t("whatsapp.describe_request"))
         case "done":
-            return t("chat.created", reference=state["reference"]) + "\n" + t("whatsapp.back")
+            return back_button(t("chat.created", reference=state["reference"]))
         case "lookup":
-            lines = "\n".join(f'{row["reference"]} · {row["event_type"]} · {t("status." + row["status"])}'
-                              for row in state["requests"][:15])
-            return t("whatsapp.lookup", requests=lines or t("requests.empty"))
+            choices = [{"id": f'request:{row["reference"]}', "title": row["reference"],
+                        "description": f'{t("status." + row["status"])} · {row["event_type"]}'[:72]}
+                       for row in state["requests"]]
+            return choice_list(t("whatsapp.lookup"), choices, page) if choices else back_button(t("requests.empty"))
         case _:
-            return t("whatsapp.menu")
+            return buttons(t("whatsapp.menu"), [("start", t("chat.new_request")), ("lookup", t("chat.existing_request"))])

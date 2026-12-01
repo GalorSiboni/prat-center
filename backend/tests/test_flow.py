@@ -579,30 +579,39 @@ def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
         "hub.mode": "subscribe", "hub.verify_token": "verify-token", "hub.challenge": "7788",
     }).text == "7788"
 
-    def send(message_id, message, signed=True):
+    def send(message_id, message, signed=True, reply_type=None):
+        content = {"type": "text", "text": {"body": message}} if reply_type is None else {
+            "type": "interactive", "interactive": {"type": reply_type, reply_type: {"id": message}},
+        }
         raw = json.dumps({"object": "whatsapp_business_account", "entry": [{"changes": [{"value": {
             "metadata": {"phone_number_id": "12345"},
             "messages": [{"id": message_id, "timestamp": str(int(time.time())), "from": "972501234567",
-                          "type": "text", "text": {"body": message}}],
+                          **content}],
         }}]}]}).encode()
         signature = hmac.new(b"app-secret", raw, hashlib.sha256).hexdigest()
         return client.post(route, content=raw, headers={"X-Hub-Signature-256": f"sha256={signature}" if signed else ""})
 
     assert send("invalid", "1", signed=False).status_code == 403
-    for message_id, message in (("menu", "hello"), ("select", "1"), ("intake", str(event["id"])), ("submit", TEXT)):
-        response = send(message_id, message)
-        assert response.status_code == 200, response.text
-    assert len(messages) == 4
+    assert send("menu", "hello").status_code == 200
+    menu = messages[-1]["interactive"]
+    assert [button["reply"]["id"] for button in menu["action"]["buttons"]] == ["start", "lookup"]
+    assert send("select", "start", reply_type="button_reply").status_code == 200
+    events = messages[-1]["interactive"]
+    event_choice = f'event:{event["id"]}'
+    assert any(row["id"] == event_choice for row in events["action"]["sections"][0]["rows"])
+    assert send("intake", event_choice, reply_type="list_reply").status_code == 200
+    assert send("submit", TEXT).status_code == 200
     assert send("submit", TEXT).status_code == 200
     assert len(messages) == 4
+    assert all(message["type"] == "interactive" for message in messages)
     assert dashboard.get("/api/admin/requests").json()[0]["status"] == "pending_review"
     day, month = periods("UTC")
     with psycopg.connect(owner) as db:
         db.execute("UPDATE delivery_usage SET used = 949 WHERE bucket = 'whatsapp' AND period = %s", (whatsapp_period(),))
         db.execute("INSERT INTO delivery_usage VALUES ('email_day', %s, 94), ('email_month', %s, 2849)", (day, month))
-    assert send("limit", "0").status_code == 200
+    assert send("limit", "menu", reply_type="button_reply").status_code == 200
     assert send("over-limit", "1").status_code == 200
-    assert len(messages) == 5 and all(message["type"] == "text" for message in messages)
+    assert len(messages) == 5
     assert len(emails) == 1 and emails[0][0] == "admin@example.invalid"
     usage = dashboard.get("/api/admin/delivery").json()
     assert (usage["whatsapp"], usage["email_day"], usage["email_month"]) == (950, 95, 2850)
