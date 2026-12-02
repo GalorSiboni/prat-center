@@ -1,4 +1,3 @@
-import { Simulator } from './simulator';
 import { isolateReference, t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined } from '@ant-design/icons';
@@ -111,7 +110,6 @@ export function Admin({ path, branding, onBrandingUpdate, brandError, reloadBran
     )}
     {logoutError && <Alert type="error" showIcon message={logoutError} className="notice" />}
     {path === '/requests' ? <Requests csrf={csrf} role={role} onLogout={() => setIdentity(null)} /> :
-      path === '/chat' && role !== 'viewer' ? <Simulator csrf={csrf} /> :
       path === '/audit' && role === 'admin' ? <AuditLogs /> :
       path === '/people' ? <People csrf={csrf} canManage={role === 'admin'} /> :
       path === '/event-types' ? <EventTypes csrf={csrf} canManage={role === 'admin'} /> :

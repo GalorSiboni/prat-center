@@ -4,7 +4,7 @@ import { Alert, Button, Card, Form, Input, Select, Space, Spin, Typography } fro
 import { api, ApiError, errorText } from './api';
 import { answerText, formatDate, InactiveEvent, NoResults, Reference, ReferenceMessage, StatusTag, type Answer, type RequestSummary } from './shared';
 
-type Identity = { id: number; name: string; phone?: string };
+type Identity = { id: number; name: string; phone: string };
 import type { Field } from './form-fields';
 type State = {
   revision: number;
@@ -19,9 +19,9 @@ type State = {
   | { step: 'unavailable' }
   | { step: 'lookup'; requests: RequestSummary[] }
 );
-type Session = { link_id: number; csrf: string; state: State };
+type Session = { link_id?: number; csrf?: string; state: State };
 
-export function Simulator({ csrf }: { csrf?: string }) {
+export function Simulator({ guest = false }: { guest?: boolean }) {
   const [identities, setIdentities] = useState<Identity[] | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState('');
@@ -31,12 +31,8 @@ export function Simulator({ csrf }: { csrf?: string }) {
 
   async function resume() {
     try {
-      if (csrf) {
-        if (session) {
-          const state = await api<State>('/chat/' + session.link_id);
-          setSession({ ...session, state });
-        }
-      } else setSession(await api<Session>('/simulator/conversation'));
+      setSession(guest ? { state: await api<State>('/chat/conversation') }
+        : await api<Session>('/simulator/conversation'));
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) setSession(null);
       else throw failure;
@@ -46,8 +42,8 @@ export function Simulator({ csrf }: { csrf?: string }) {
     setLoading(true);
     setError('');
     try {
-      setIdentities(await api<Identity[]>(csrf ? '/admin/people' : '/simulator/identities'));
-      if (!csrf) await resume();
+      if (!guest) setIdentities(await api<Identity[]>('/simulator/identities'));
+      await resume();
     } catch (failure) {
       setError(failure instanceof ApiError && failure.status === 404
         ? t('chat.disabled') : errorText(failure));
@@ -62,13 +58,8 @@ export function Simulator({ csrf }: { csrf?: string }) {
     setError('');
     setInput('');
     try {
-      if (csrf) {
-        const state = await api<State>('/chat/' + link_id);
-        setSession({ csrf, link_id, state });
-      } else {
-        await api('/simulator/session', { method: 'POST', body: { link_id } });
-        await resume();
-      }
+      await api('/simulator/session', { method: 'POST', body: { link_id } });
+      await resume();
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -81,7 +72,7 @@ export function Simulator({ csrf }: { csrf?: string }) {
     setBusy(true);
     setError('');
     try {
-      const state = await api<State>(csrf ? '/chat/' + session.link_id + '/actions' : '/simulator/actions', {
+      const state = await api<State>(guest ? '/chat/actions' : '/simulator/actions', {
         method: 'POST', csrf: session.csrf, body: { action, value, message, revision: session.state.revision },
       });
       setSession({ ...session, state });
@@ -109,18 +100,18 @@ export function Simulator({ csrf }: { csrf?: string }) {
   }
 
   return <div className="chat-page">
-    <div className="screen-heading"><Typography.Title level={1}>{t(csrf ? 'chat.web_title' : 'chat.title')}</Typography.Title></div>
-    <Card className="chat-card" title={t(csrf ? 'chat.web_conversation' : 'chat.test_conversation')} extra={state && state.step !== 'menu' &&
+    <div className="screen-heading"><Typography.Title level={1}>{t(guest ? 'chat.web_title' : 'chat.title')}</Typography.Title></div>
+    <Card className="chat-card" title={t(guest ? 'chat.web_conversation' : 'chat.test_conversation')} extra={state && state.step !== 'menu' &&
       <Button type="link" disabled={busy} onClick={() => send('menu')}>{t('chat.back_to_menu')}</Button>}>
       {loading && <Spin aria-label={t('chat.loading')} />}
       {error && <Alert type="error" showIcon message={error} className="notice"
         action={!identities && <Button onClick={initialize}>{t('common.retry')}</Button>} />}
       {identities && <div className="identity-picker">
-        <label htmlFor="test-phone">{t(csrf ? 'people.title' : 'chat.test_phone')}</label>
-        <Select virtual={false} id="test-phone" aria-label={t(csrf ? 'people.title' : 'chat.test_phone')} value={session?.link_id} onChange={select} disabled={busy}
-          placeholder={t(csrf ? 'chat.choose_person' : 'chat.choose_test_phone')} notFoundContent={t(csrf ? 'people.empty' : 'chat.no_test_phones')}
+        <label htmlFor="test-phone">{t('chat.test_phone')}</label>
+        <Select virtual={false} id="test-phone" aria-label={t('chat.test_phone')} value={session?.link_id} onChange={select} disabled={busy}
+          placeholder={t('chat.choose_test_phone')} notFoundContent={t('chat.no_test_phones')}
           options={identities.map(({ id, phone, name }) => ({
-            value: id, label: <>{name}{!csrf && phone && <> · <bdi dir="ltr">{phone}</bdi></>}</>,
+            value: id, label: <>{name} · <bdi dir="ltr">{phone}</bdi></>,
           }))} />
       </div>}
       {state && <div className="chat-content" aria-live="polite">
@@ -178,8 +169,8 @@ export function Simulator({ csrf }: { csrf?: string }) {
           <ReferenceMessage message="chat.created" reference={state.reference} />
         </div>}
         {state.step === 'lookup' && <>
-          <div className="bubble">{t('chat.lookup_prompt')}</div>
-          {textInput(t('requests.reference'), 'reference', true)}
+          <div className="bubble">{t(guest ? 'chat.guest_lookup' : 'chat.lookup_prompt')}</div>
+          {!guest && textInput(t('requests.reference'), 'reference', true)}
           {state.requests.length ? state.requests.map(item => <div className="bubble" key={item.reference}>
             <Space wrap><Reference value={item.reference} /><span>{item.event_type}</span><InactiveEvent active={item.event_active} /><StatusTag status={item.status} /></Space>
             <div className="secondary">{t('chat.updated_at', { date: formatDate(item.updated_at) })}</div>

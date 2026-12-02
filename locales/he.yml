@@ -62,7 +62,8 @@ branding:
 chat:
   web_title: "צ׳אט פניות"
   web_conversation: "שיחה"
-  choose_person: "בחרו אדם לפתיחת שיחה"
+  guest: "פונה מהצ׳אט"
+  guest_lookup: "כאן מופיעות הפניות שנפתחו מהדפדפן הזה."
   answer_placeholder: "כתיבת תשובה"
   back_to_menu: "לתפריט הראשי"
   choose_event: "בחרו את סוג האירוע של הפנייה."

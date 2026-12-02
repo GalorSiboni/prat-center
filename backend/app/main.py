@@ -1,3 +1,4 @@
+import secrets
 from typing import Annotated, Literal
 
 from argon2.exceptions import VerificationError
@@ -12,14 +13,14 @@ from .i18n import LocalizedHTTPError, http_error, t
 from . import bot
 from .accounts import router as accounts_router
 from .auth import (
-    ADMIN_COOKIE, SIMULATOR_COOKIE, DUMMY_HASH, create_session, require_origin,
+    ADMIN_COOKIE, SIMULATOR_COOKIE, DUMMY_HASH, create_session, digest, require_origin,
     require_session, simulator_actor, verify_password,
 )
 from .branding import router as branding_router
 from .config import enabled
 from .db import audit, connect
 from .forms import validate_answers
-from .workspace import REQUESTS, RecordId, Status, router as workspace_router
+from .workspace import REQUESTS, Status, router as workspace_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -233,36 +234,45 @@ def health():
     return {"ok": True}
 
 
-def chat_account(db, person_id, *, create=False):
-    if not db.execute("SELECT id FROM people WHERE id = %s", (person_id,)).fetchone():
-        raise http_error(404, "errors.person_not_found")
-    if create:
-        db.execute("SELECT pg_advisory_xact_lock(461212)")
-    account = db.execute("""
-        SELECT id FROM requester_accounts WHERE person_id = %s ORDER BY id LIMIT 1
-    """, (person_id,)).fetchone()
-    if account is None and create:
-        account = db.execute("""
-            INSERT INTO requester_accounts (person_id) VALUES (%s) RETURNING id
-        """, (person_id,)).fetchone()
-    return account["id"] if account else None
+CHAT_COOKIE = "prat_chat"
+CHAT_COOKIE_AGE = 365 * 24 * 3600
 
 
-@app.get("/api/chat/{person_id}")
-def web_chat(person_id: RecordId, request: Request):
+def chat_actor(db, request):
+    token = request.cookies.get(CHAT_COOKIE)
+    if not token:
+        return None
+    return db.execute("""
+        SELECT id AS account_id, person_id FROM requester_accounts WHERE chat_token_hash = %s
+    """, (digest(token),)).fetchone()
+
+
+@app.get("/api/chat/conversation")
+def web_chat(request: Request):
     with connect() as db:
-        require_session(db, request, ADMIN_COOKIE, access="create")
-        return bot.view(db, chat_account(db, person_id))
+        actor = chat_actor(db, request)
+        return bot.view(db, actor["account_id"] if actor else None)
 
 
-@app.post("/api/chat/{person_id}/actions")
-def web_chat_action(person_id: RecordId, body: Action, request: Request):
+@app.post("/api/chat/actions")
+def web_chat_action(body: Action, request: Request, response: Response):
+    require_origin(request)
     with connect() as db:
-        session = require_session(db, request, ADMIN_COOKIE, write=True, access="create")
-        actor = {
-            "account_id": chat_account(db, person_id, create=True), "person_id": person_id,
-            "actor_type": "admin" if session["role"] == "admin" else "user", "actor_id": session["admin_id"],
-        }
+        actor = chat_actor(db, request)
+        if not actor:
+            if body.revision != 0 or body.action not in {"menu", "start", "lookup"}:
+                raise http_error(409, "errors.conversation_changed")
+            if body.action != "start":
+                return {"revision": 0, "step": "lookup", "requests": []} if body.action == "lookup" else bot.view(db, None)
+            token = secrets.token_urlsafe(32)
+            person = db.execute("INSERT INTO people (name) VALUES (%s) RETURNING id",
+                                (t("chat.guest"),)).fetchone()
+            actor = db.execute("""
+                INSERT INTO requester_accounts (person_id, chat_token_hash) VALUES (%s, %s)
+                RETURNING id AS account_id, person_id
+            """, (person["id"], digest(token))).fetchone()
+            response.set_cookie(CHAT_COOKIE, token, max_age=CHAT_COOKIE_AGE, httponly=True,
+                                samesite="strict", secure=enabled("COOKIE_SECURE"), path="/api/chat")
         return bot.apply(db, actor, body.action, body.revision, body.value, body.message)
 
 

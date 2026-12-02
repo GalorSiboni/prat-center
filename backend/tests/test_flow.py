@@ -548,27 +548,23 @@ def test_signup_approval_and_decline(demo, monkeypatch):
     assert {"account_approved", "account_declined"} <= set(actions)
 
 
-def test_web_chat_creates_pending_request_without_phone(demo):
+def test_guest_chat_creates_and_lists_only_its_browser_requests(demo):
     app, _ = demo
-    dashboard = admin(app)
-    person = dashboard.post("/api/admin/people", json={"name": "Web Chat"}).json()
-    event = dashboard.get("/api/admin/event-types").json()[0]
-    route = f"/api/chat/{person['id']}"
     visitor = browser(app)
-    assert visitor.get(route).status_code == 401
+    other = browser(app)
+    dashboard = admin(app)
+    event = dashboard.get("/api/admin/event-types").json()[0]
+    route = "/api/chat"
     assert visitor.get("/api/whatsapp/webhook").status_code == 404
-    state = dashboard.get(route).json()
+    state = visitor.get(route + "/conversation").json()
     assert state["step"] == "menu"
-    assert dashboard.post(route + "/actions", json={
-        "action": "start", "revision": state["revision"],
-    }, headers={"X-CSRF-Token": "invalid"}).status_code == 403
-    for name, value, message in (
-        ("start", None, None), ("select", event["id"], None), ("submit", None, TEXT),
-    ):
-        if name == "submit":
-            value = state["attempt_id"]
-        response = dashboard.post(route + "/actions", json={
-            "action": name, "revision": state["revision"], "value": value, "message": message,
+    assert visitor.post(route + "/actions", json={"action": "start", "revision": 0},
+                        headers={"Origin": "https://example.invalid"}).status_code == 403
+    for name, value in (("start", None), ("select", event["id"]), ("submit", None)):
+        response = visitor.post(route + "/actions", json={
+            "action": name, "revision": state["revision"],
+            "value": state["attempt_id"] if name == "submit" else value,
+            "message": TEXT if name == "submit" else None,
         })
         assert response.status_code == 200, response.text
         state = response.json()
@@ -576,6 +572,14 @@ def test_web_chat_creates_pending_request_without_phone(demo):
     [request] = dashboard.get("/api/admin/requests").json()
     assert request["reference"] == state["reference"]
     assert request["status"] == "pending_review"
+    assert visitor.get(route + "/conversation").json() == state
+    for name in ("menu", "lookup"):
+        state = visitor.post(route + "/actions", json={"action": name, "revision": state["revision"]}).json()
+    assert [item["reference"] for item in state["requests"]] == [request["reference"]]
+    assert other.post(route + "/actions", json={"action": "lookup", "revision": 0}).json()["requests"] == []
+    assert other.post(route + "/actions", json={
+        "action": "reference", "revision": 0, "value": request["reference"],
+    }).status_code == 409
 
 
 def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
