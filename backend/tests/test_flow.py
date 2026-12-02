@@ -548,6 +548,36 @@ def test_signup_approval_and_decline(demo, monkeypatch):
     assert {"account_approved", "account_declined"} <= set(actions)
 
 
+def test_web_chat_creates_pending_request_without_phone(demo):
+    app, _ = demo
+    dashboard = admin(app)
+    person = dashboard.post("/api/admin/people", json={"name": "Web Chat"}).json()
+    event = dashboard.get("/api/admin/event-types").json()[0]
+    route = f"/api/chat/{person['id']}"
+    visitor = browser(app)
+    assert visitor.get(route).status_code == 401
+    assert visitor.get("/api/whatsapp/webhook").status_code == 404
+    state = dashboard.get(route).json()
+    assert state["step"] == "menu"
+    assert dashboard.post(route + "/actions", json={
+        "action": "start", "revision": state["revision"],
+    }, headers={"X-CSRF-Token": "invalid"}).status_code == 403
+    for name, value, message in (
+        ("start", None, None), ("select", event["id"], None), ("submit", None, TEXT),
+    ):
+        if name == "submit":
+            value = state["attempt_id"]
+        response = dashboard.post(route + "/actions", json={
+            "action": name, "revision": state["revision"], "value": value, "message": message,
+        })
+        assert response.status_code == 200, response.text
+        state = response.json()
+    assert state["step"] == "done"
+    [request] = dashboard.get("/api/admin/requests").json()
+    assert request["reference"] == state["reference"]
+    assert request["status"] == "pending_review"
+
+
 def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
     import hashlib
     import hmac
@@ -558,6 +588,7 @@ def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
     from app.delivery import periods, whatsapp_period
 
     app, owner = demo
+    app.include_router(whatsapp.router)
     for name, value in {
         "APP_SECRET": "app-secret", "VERIFY_TOKEN": "verify-token", "ACCESS_TOKEN": "test",
         "PHONE_NUMBER_ID": "12345", "GRAPH_VERSION": "v27.0",

@@ -1,3 +1,4 @@
+import { Simulator } from './simulator';
 import { isolateReference, t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined } from '@ant-design/icons';
@@ -7,7 +8,7 @@ import {
   Table, Tabs, Timeline, Typography,
 } from 'antd';
 import { api, ApiError, errorText } from './api';
-import { DeliverySettings, UserAccounts, type Role, type Session } from './accounts';
+import { UserAccounts, type Role, type Session } from './accounts';
 import { Dashboard, AuditLogs, EventTypes, People } from './workspace';
 import { NewRequest } from './request-form';
 import { useTablePagination } from './table-pagination';
@@ -110,6 +111,7 @@ export function Admin({ path, branding, onBrandingUpdate, brandError, reloadBran
     )}
     {logoutError && <Alert type="error" showIcon message={logoutError} className="notice" />}
     {path === '/requests' ? <Requests csrf={csrf} role={role} onLogout={() => setIdentity(null)} /> :
+      path === '/chat' && role !== 'viewer' ? <Simulator csrf={csrf} /> :
       path === '/audit' && role === 'admin' ? <AuditLogs /> :
       path === '/people' ? <People csrf={csrf} canManage={role === 'admin'} /> :
       path === '/event-types' ? <EventTypes csrf={csrf} canManage={role === 'admin'} /> :
@@ -118,7 +120,6 @@ export function Admin({ path, branding, onBrandingUpdate, brandError, reloadBran
           <BrandingSettings csrf={csrf} branding={branding} onUpdate={onBrandingUpdate}
             loadError={brandError} onRetry={reloadBranding} /> },
         { key: 'accounts', label: t('accounts.title'), children: <UserAccounts csrf={csrf} /> },
-        { key: 'delivery', label: t('delivery.title'), children: <DeliverySettings csrf={csrf} /> },
       ]} /> : <Dashboard />}
   </>;
 }

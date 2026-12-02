@@ -32,12 +32,8 @@ def reserve(db, bucket, period, limit):
     return row["used"] if row else None
 
 
-def mail_configured():
-    return bool(os.getenv("RESEND_API_KEY") and os.getenv("EMAIL_FROM"))
-
-
 def reserve_email(db):
-    if not mail_configured():
+    if not (os.getenv("RESEND_API_KEY") and os.getenv("EMAIL_FROM")):
         return False
     day, month = periods("UTC")
     db.execute("SELECT pg_advisory_xact_lock(461209)")

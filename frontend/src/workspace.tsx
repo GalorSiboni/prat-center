@@ -170,8 +170,6 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
   const [form] = Form.useForm<{ name: string }>();
-  const [linking, setLinking] = useState<Person>();
-  const [phone, setPhone] = useState('');
   async function load() {
     setLoading(true);
     setError('');
@@ -198,19 +196,6 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
     } catch (e) { setSaveError(errorText(e)); }
     finally { setSaving(false); }
   }
-  async function savePhone() {
-    if (!linking) return;
-    setSaving(true);
-    setSaveError('');
-    try {
-      await api('/admin/people/' + linking.id + '/whatsapp', {
-        method: 'PUT', body: { phone: phone.trim() }, csrf,
-      });
-      setLinking(undefined);
-      await load();
-    } catch (e) { setSaveError(errorText(e)); }
-    finally { setSaving(false); }
-  }
   return <>
     <Heading title={t('people.title')} action={canManage && <Button type="primary" onClick={() => open('new')}>{t('audit.person_created')}</Button>} />
     {error && <Alert className="notice" type="error" message={error} showIcon />}
@@ -218,13 +203,8 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
       <Table rowKey="id" dataSource={pagination.rows} loading={loading} pagination={false} footer={() => pagination.footer} columns={[
         { title: t('common.name'), dataIndex: 'name' },
         ...(canManage ? [
-          { title: t('whatsapp.person_phone'), render: (_: unknown, row: Person) => <bdi dir="ltr">{row.phone ?? '—'}</bdi> },
-          { title: t('common.actions'), render: (_: unknown, row: Person) => <Space wrap>
-            <Button type="link" onClick={() => open(row)}>{t('common.edit')}</Button>
-            <Button type="link" onClick={() => { setSaveError(''); setPhone(row.phone ?? ''); setLinking(row); }}>
-              {t('whatsapp.person_phone')}
-            </Button>
-          </Space> },
+          { title: t('common.actions'), render: (_: unknown, row: Person) =>
+            <Button type="link" onClick={() => open(row)}>{t('common.edit')}</Button> },
         ] : []),
       ]} locale={{ emptyText: <NoResults text={t('people.empty')} /> }} />
     </Card>
@@ -236,13 +216,6 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
           <Input maxLength={120} />
         </Form.Item>
       </Form>
-    </Modal>
-    <Modal open={Boolean(linking)} title={t('whatsapp.person_phone')} onOk={savePhone}
-      okText={t('common.save')} cancelText={t('common.cancel')} confirmLoading={saving}
-      onCancel={() => { if (!saving) setLinking(undefined); }}>
-      {saveError && <Alert className="notice" type="error" showIcon message={saveError} />}
-      <Input aria-label={t('whatsapp.person_phone')} placeholder={t('whatsapp.phone_hint')}
-        value={phone} dir="ltr" maxLength={16} onChange={event => setPhone(event.target.value)} />
     </Modal>
   </>;
 }

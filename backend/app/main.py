@@ -19,15 +19,13 @@ from .branding import router as branding_router
 from .config import enabled
 from .db import audit, connect
 from .forms import validate_answers
-from .workspace import REQUESTS, Status, router as workspace_router
-from .whatsapp import router as whatsapp_router
+from .workspace import REQUESTS, RecordId, Status, router as workspace_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 app.include_router(workspace_router)
 app.include_router(branding_router)
 app.include_router(accounts_router)
-app.include_router(whatsapp_router)
 TRANSITIONS = {
     "pending_review": {"open", "in_progress", "waiting_for_info", "resolved", "cancelled"},
     "open": {"in_progress", "waiting_for_info", "resolved", "cancelled"},
@@ -233,6 +231,39 @@ def change_status(request_id: int, body: StatusChange, request: Request):
 @app.get("/api/health")
 def health():
     return {"ok": True}
+
+
+def chat_account(db, person_id, *, create=False):
+    if not db.execute("SELECT id FROM people WHERE id = %s", (person_id,)).fetchone():
+        raise http_error(404, "errors.person_not_found")
+    if create:
+        db.execute("SELECT pg_advisory_xact_lock(461212)")
+    account = db.execute("""
+        SELECT id FROM requester_accounts WHERE person_id = %s ORDER BY id LIMIT 1
+    """, (person_id,)).fetchone()
+    if account is None and create:
+        account = db.execute("""
+            INSERT INTO requester_accounts (person_id) VALUES (%s) RETURNING id
+        """, (person_id,)).fetchone()
+    return account["id"] if account else None
+
+
+@app.get("/api/chat/{person_id}")
+def web_chat(person_id: RecordId, request: Request):
+    with connect() as db:
+        require_session(db, request, ADMIN_COOKIE, access="create")
+        return bot.view(db, chat_account(db, person_id))
+
+
+@app.post("/api/chat/{person_id}/actions")
+def web_chat_action(person_id: RecordId, body: Action, request: Request):
+    with connect() as db:
+        session = require_session(db, request, ADMIN_COOKIE, write=True, access="create")
+        actor = {
+            "account_id": chat_account(db, person_id, create=True), "person_id": person_id,
+            "actor_type": "admin" if session["role"] == "admin" else "user", "actor_id": session["admin_id"],
+        }
+        return bot.apply(db, actor, body.action, body.revision, body.value, body.message)
 
 
 if enabled("SIMULATOR_ENABLED"):

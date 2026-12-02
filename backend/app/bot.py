@@ -98,7 +98,8 @@ def finish_request(db, actor, state, *, message=None):
     if not event or not event["active"] or event["deleted"]:
         raise BotError(t("errors.event_intake_unavailable"), 409)
     create_request(
-        db, person_id=actor["person_id"], actor_type="requester", actor_id=actor["account_id"],
+        db, person_id=actor["person_id"], actor_type=actor.get("actor_type", "requester"),
+        actor_id=actor.get("actor_id", actor["account_id"]), requester_id=actor["account_id"],
         event_type_id=state["event_type_id"], version_id=state["form_version_id"],
         definition=form(db, state) if message is None else [], values=state["answers"],
         attempt_id=state["attempt_id"], intake_message=message,

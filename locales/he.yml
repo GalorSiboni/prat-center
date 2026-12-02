@@ -60,6 +60,9 @@ branding:
   settings: "ניהול סביבת העבודה"
 
 chat:
+  web_title: "צ׳אט פניות"
+  web_conversation: "שיחה"
+  choose_person: "בחרו אדם לפתיחת שיחה"
   answer_placeholder: "כתיבת תשובה"
   back_to_menu: "לתפריט הראשי"
   choose_event: "בחרו את סוג האירוע של הפנייה."
@@ -295,7 +298,6 @@ accounts:
   approved: "בקשת ההרשמה אושרה."
   decline: "דחייה"
   decline_confirm: "לדחות את בקשת ההרשמה?"
-  declined_saved: "בקשת ההרשמה נדחתה."
   role_saved: "הרשאת המשתמש נשמרה."
   approved_without_email: "אושר ללא אימות מייל"
   verification_requested: "בקשת שליחה חוזרת של מייל אימות"

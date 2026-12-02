@@ -27,6 +27,7 @@ const pages = [
   { path: '/people', label: t('people.title') },
   { path: '/event-types', label: t('events.title') },
   { path: '/audit', label: t('audit.title') },
+  { path: '/chat', label: t('chat.web_title') },
   { path: '/simulator', label: t('chat.navigation') },
 ];
 
@@ -60,7 +61,7 @@ function App() {
   const navigation = role && <>
     <nav aria-label={t('app.navigation')}>
       <Menu mode="inline" selectedKeys={[path]} items={pages.filter(page =>
-        (page.path !== '/audit' || role === 'admin') && (page.path !== '/simulator' || import.meta.env.DEV))
+        (page.path !== '/audit' || role === 'admin') && (page.path !== '/chat' || role !== 'viewer') && (page.path !== '/simulator' || import.meta.env.DEV))
         .map(page => ({ key: page.path, label: <a href={page.path}>{page.label}</a> }))} />
     </nav>
     <div className="sidebar-actions">
