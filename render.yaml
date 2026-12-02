@@ -23,19 +23,3 @@ services:
         sync: false
       - key: MIGRATION_DATABASE_URL
         sync: false
-      - key: RESEND_API_KEY
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
-      - key: WA_APP_SECRET
-        sync: false
-      - key: WA_VERIFY_TOKEN
-        sync: false
-      - key: WA_ACCESS_TOKEN
-        sync: false
-      - key: WA_PHONE_NUMBER_ID
-        sync: false
-      - key: WA_GRAPH_VERSION
-        sync: false
-      - key: WA_BILLING_TIMEZONE
-        value: Asia/Jerusalem

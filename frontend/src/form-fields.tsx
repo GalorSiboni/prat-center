@@ -11,7 +11,7 @@ export type EventType = {
   live_version: number | null; live_definition: Field[] | null; draft_definition: Field[] | null;
   draft_name: string | null;
 };
-export type Person = { id: number; name: string; phone?: string | null };
+export type Person = { id: number; name: string };
 export type FieldValue = string | boolean | Dayjs | null;
 
 export const kinds: Record<Kind, string> = {

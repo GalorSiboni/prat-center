@@ -557,6 +557,11 @@ def test_guest_chat_creates_and_lists_only_its_browser_requests(demo):
     route = "/api/chat"
     assert visitor.get("/api/whatsapp/webhook").status_code == 404
     state = visitor.get(route + "/conversation").json()
+    assert state["step"] == "identify"
+    assert visitor.post(route + "/actions", json={"action": "start", "revision": 0}).status_code == 403
+    details = {"first_name": "נועה", "last_name": "לוי", "phone": "050-1234567", "personal_number": "0012345"}
+    assert visitor.post(route + "/identity", json={**details, "phone": "050----"}).status_code == 422
+    state = visitor.post(route + "/identity", json=details).json()
     assert state["step"] == "menu"
     assert visitor.post(route + "/actions", json={"action": "start", "revision": 0},
                         headers={"Origin": "https://example.invalid"}).status_code == 403
@@ -572,87 +577,17 @@ def test_guest_chat_creates_and_lists_only_its_browser_requests(demo):
     [request] = dashboard.get("/api/admin/requests").json()
     assert request["reference"] == state["reference"]
     assert request["status"] == "pending_review"
+    assert request["person"] == "נועה לוי"
+    detail = dashboard.get(f"/api/admin/requests/{request['id']}").json()
+    assert detail["chat_phone"] == "0501234567"
+    assert detail["personal_number"] == "0012345"
     assert visitor.get(route + "/conversation").json() == state
     for name in ("menu", "lookup"):
         state = visitor.post(route + "/actions", json={"action": name, "revision": state["revision"]}).json()
     assert [item["reference"] for item in state["requests"]] == [request["reference"]]
+    assert other.get(route + "/conversation").json()["step"] == "identify"
+    assert other.post(route + "/identity", json=details).json()["step"] == "menu"
     assert other.post(route + "/actions", json={"action": "lookup", "revision": 0}).json()["requests"] == []
-    assert other.post(route + "/actions", json={
-        "action": "reference", "revision": 0, "value": request["reference"],
-    }).status_code == 409
-
-
-def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
-    import hashlib
-    import hmac
-    import json
-    import time
-
-    from app import whatsapp
-    from app.delivery import periods, whatsapp_period
-
-    app, owner = demo
-    app.include_router(whatsapp.router)
-    for name, value in {
-        "APP_SECRET": "app-secret", "VERIFY_TOKEN": "verify-token", "ACCESS_TOKEN": "test",
-        "PHONE_NUMBER_ID": "12345", "GRAPH_VERSION": "v27.0",
-    }.items():
-        monkeypatch.setenv("WA_" + name, value)
-    monkeypatch.setenv("RESEND_API_KEY", "test")
-    monkeypatch.setenv("EMAIL_FROM", "test@example.invalid")
-    messages, emails = [], []
-    monkeypatch.setattr(whatsapp, "post_json", lambda *parts: messages.append(parts[2]) or True)
-    monkeypatch.setattr(whatsapp, "send_email", lambda *parts: emails.append(parts) or True)
-    dashboard = admin(app)
-    person = dashboard.get("/api/admin/people").json()[0]
-    event = dashboard.get("/api/admin/event-types").json()[0]
-    assert dashboard.put(f"/api/admin/people/{person['id']}/whatsapp", json={"phone": "+972501234567"}).status_code == 200
-    assert dashboard.put("/api/admin/delivery", json={"alert_email": "admin@example.invalid"}).status_code == 200
-    client = browser(app)
-    route = "/api/whatsapp/webhook"
-    assert client.get(route, params={
-        "hub.mode": "subscribe", "hub.verify_token": "verify-token", "hub.challenge": "7788",
-    }).text == "7788"
-
-    def send(message_id, message, signed=True, reply_type=None):
-        content = {"type": "text", "text": {"body": message}} if reply_type is None else {
-            "type": "interactive", "interactive": {"type": reply_type, reply_type: {"id": message}},
-        }
-        raw = json.dumps({"object": "whatsapp_business_account", "entry": [{"changes": [{"value": {
-            "metadata": {"phone_number_id": "12345"},
-            "messages": [{"id": message_id, "timestamp": str(int(time.time())), "from": "972501234567",
-                          **content}],
-        }}]}]}).encode()
-        signature = hmac.new(b"app-secret", raw, hashlib.sha256).hexdigest()
-        return client.post(route, content=raw, headers={"X-Hub-Signature-256": f"sha256={signature}" if signed else ""})
-
-    assert send("invalid", "1", signed=False).status_code == 403
-    assert send("menu", "hello").status_code == 200
-    menu = messages[-1]["interactive"]
-    assert [button["reply"]["id"] for button in menu["action"]["buttons"]] == ["start", "lookup"]
-    assert send("select", "start", reply_type="button_reply").status_code == 200
-    events = messages[-1]["interactive"]
-    event_choice = f'event:{event["id"]}'
-    assert any(row["id"] == event_choice for row in events["action"]["sections"][0]["rows"])
-    assert send("intake", event_choice, reply_type="list_reply").status_code == 200
-    assert send("submit", TEXT).status_code == 200
-    assert send("submit", TEXT).status_code == 200
-    assert len(messages) == 4
-    assert all(message["type"] == "interactive" for message in messages)
-    assert dashboard.get("/api/admin/requests").json()[0]["status"] == "pending_review"
-    day, month = periods("UTC")
-    with psycopg.connect(owner) as db:
-        db.execute("UPDATE delivery_usage SET used = 949 WHERE bucket = 'whatsapp' AND period = %s", (whatsapp_period(),))
-        db.execute("INSERT INTO delivery_usage VALUES ('email_day', %s, 94), ('email_month', %s, 2849)", (day, month))
-    assert send("limit", "menu", reply_type="button_reply").status_code == 200
-    assert send("over-limit", "1").status_code == 200
-    assert len(messages) == 5
-    assert len(emails) == 1 and emails[0][0] == "admin@example.invalid"
-    usage = dashboard.get("/api/admin/delivery").json()
-    assert (usage["whatsapp"], usage["email_day"], usage["email_month"]) == (950, 95, 2850)
-    assert client.post("/api/auth/signup", json={
-        "email": "quota@example.invalid", "password": "a-long-password",
-    }).status_code == 202
 
 
 def test_hosted_logo_survives_without_a_local_file(demo, monkeypatch, tmp_path):

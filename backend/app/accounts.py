@@ -5,7 +5,6 @@ from pydantic import BaseModel, Field, field_validator
 
 from .auth import ADMIN_COOKIE, hash_password, require_origin, require_session
 from .db import audit, connect
-from .delivery import usage_summary
 from .i18n import http_error
 
 router = APIRouter(prefix="/api")
@@ -24,10 +23,6 @@ class Signup(BaseModel):
 
 class AccountDecision(BaseModel):
     role: Literal["viewer", "creator", "declined"]
-
-
-class DeliverySettings(BaseModel):
-    alert_email: str = Field(max_length=254, pattern=r"^$|" + EMAIL_PATTERN)
 
 
 @router.post("/auth/signup", status_code=202)
@@ -71,21 +66,4 @@ def update_account(account_id: int, body: AccountDecision, request: Request):
             "account_approved" if pending else "account_role_changed"
         )
         audit(db, "admin", admin["admin_id"], action, account_id)
-    return {"ok": True}
-
-
-@router.get("/admin/delivery")
-def delivery_settings(request: Request):
-    with connect() as db:
-        require_session(db, request, ADMIN_COOKIE)
-        settings = db.execute("SELECT alert_email FROM workspace_branding WHERE id").fetchone()
-        return {**settings, **usage_summary(db)}
-
-
-@router.put("/admin/delivery")
-def update_delivery_settings(body: DeliverySettings, request: Request):
-    with connect() as db:
-        admin = require_session(db, request, ADMIN_COOKIE, write=True)
-        db.execute("UPDATE workspace_branding SET alert_email = %s WHERE id", (body.alert_email,))
-        audit(db, "admin", admin["admin_id"], "delivery_settings_changed", 1)
     return {"ok": True}

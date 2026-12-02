@@ -10,7 +10,7 @@ type State = {
   revision: number;
   confirmed_reference?: string;
 } & (
-  | { step: 'menu' }
+  | { step: 'identify' | 'menu' }
   | { step: 'events'; events: { id: number; name: string }[] }
   | { step: 'free_text'; attempt_id: string }
   | { step: 'answer'; field: Field; answers: Answer[] }
@@ -67,6 +67,15 @@ export function Simulator({ guest = false }: { guest?: boolean }) {
     }
   }
 
+  async function identify(values: { first_name: string; last_name: string; phone: string; personal_number: string }) {
+    setBusy(true);
+    setError('');
+    try {
+      setSession({ state: await api<State>('/chat/identity', { method: 'POST', body: values }) });
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  }
+
   async function send(action: string, value?: string | number | boolean | null, message?: string) {
     if (!session || busy) return;
     setBusy(true);
@@ -101,7 +110,7 @@ export function Simulator({ guest = false }: { guest?: boolean }) {
 
   return <div className="chat-page">
     <div className="screen-heading"><Typography.Title level={1}>{t(guest ? 'chat.web_title' : 'chat.title')}</Typography.Title></div>
-    <Card className="chat-card" title={t(guest ? 'chat.web_conversation' : 'chat.test_conversation')} extra={state && state.step !== 'menu' &&
+    <Card className="chat-card" title={t(guest ? 'chat.web_conversation' : 'chat.test_conversation')} extra={state && state.step !== 'menu' && state.step !== 'identify' &&
       <Button type="link" disabled={busy} onClick={() => send('menu')}>{t('chat.back_to_menu')}</Button>}>
       {loading && <Spin aria-label={t('chat.loading')} />}
       {error && <Alert type="error" showIcon message={error} className="notice"
@@ -122,6 +131,19 @@ export function Simulator({ guest = false }: { guest?: boolean }) {
             <div className="bubble">{answer.label}</div>
             <div className="bubble outgoing">{answerText(answer)}</div>
           </div>)}
+        {state.step === 'identify' && <Form layout="vertical" className="full-width" onFinish={identify}>
+          <div className="bubble">{t('chat.identify')}</div>
+          {(['first_name', 'last_name', 'phone', 'personal_number'] as const).map(field => {
+            const numeric = field === 'phone' || field === 'personal_number';
+            return <Form.Item key={field} label={t('chat.' + field)} name={field}
+              rules={[{ required: true, whitespace: true, message: t('errors.invalid_input') }]}>
+              <Input dir={numeric ? 'ltr' : undefined} inputMode={numeric ? 'tel' : undefined}
+                autoComplete={{ first_name: 'given-name', last_name: 'family-name', phone: 'tel', personal_number: 'off' }[field]}
+                maxLength={numeric ? 20 : 60} />
+            </Form.Item>;
+          })}
+          <Button type="primary" htmlType="submit" loading={busy}>{t('chat.continue')}</Button>
+        </Form>}
         {state.step === 'menu' && <>
           <div className="bubble">{t('chat.greeting')}</div>
           <Space wrap>

@@ -41,10 +41,6 @@ class Named(BaseModel):
         return value.strip()
 
 
-class PhoneLink(BaseModel):
-    phone: str = Field(pattern=r"^$|^\+[1-9][0-9]{7,14}$")
-
-
 class Draft(Named):
     definition: list[dict] = Field(max_length=40)
     revision: int | None = Field(default=None, ge=0)
@@ -131,46 +127,8 @@ def dashboard(request: Request):
 @router.get("/people")
 def list_people(request: Request):
     with connect() as db:
-        session = require_session(db, request, ADMIN_COOKIE, access="view")
-        if session["role"] != "admin":
-            return db.execute("SELECT id, name FROM people ORDER BY name, id").fetchall()
-        return db.execute("""
-            SELECT p.id, p.name, (
-                SELECT l.phone FROM phone_links l JOIN requester_accounts a ON a.id = l.account_id
-                WHERE a.person_id = p.id AND l.active AND l.approved AND NOT l.test_only
-                ORDER BY l.id DESC LIMIT 1
-            ) AS phone FROM people p ORDER BY p.name, p.id
-        """).fetchall()
-
-
-@router.put("/people/{person_id}/whatsapp")
-def link_whatsapp(person_id: RecordId, body: PhoneLink, request: Request):
-    with connect() as db:
-        admin = require_session(db, request, ADMIN_COOKIE, write=True)
-        db.execute("SELECT pg_advisory_xact_lock(461212)")
-        if not db.execute("SELECT 1 FROM people WHERE id = %s", (person_id,)).fetchone():
-            raise http_error(404, "errors.person_not_found")
-        db.execute("""
-            UPDATE phone_links l SET active = false FROM requester_accounts a
-            WHERE a.id = l.account_id AND a.person_id = %s AND l.active AND NOT l.test_only
-        """, (person_id,))
-        if body.phone:
-            account = db.execute("""
-                SELECT id FROM requester_accounts WHERE person_id = %s ORDER BY id LIMIT 1
-            """, (person_id,)).fetchone()
-            if not account:
-                account = db.execute("""
-                    INSERT INTO requester_accounts (person_id) VALUES (%s) RETURNING id
-                """, (person_id,)).fetchone()
-            try:
-                db.execute("""
-                    INSERT INTO phone_links (account_id, phone, active, approved, test_only)
-                    VALUES (%s, %s, true, true, false)
-                """, (account["id"], body.phone))
-            except errors.UniqueViolation:
-                raise http_error(409, "whatsapp.phone_used") from None
-        audit(db, "admin", admin["admin_id"], "phone_link_changed", person_id)
-    return {"ok": True}
+        require_session(db, request, ADMIN_COOKIE, access="view")
+        return db.execute("SELECT id, name FROM people ORDER BY name, id").fetchall()
 
 
 @router.post("/people", status_code=201)

@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import Error, errors
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from .i18n import LocalizedHTTPError, http_error, t
 from . import bot
@@ -49,6 +49,18 @@ class StatusChange(BaseModel):
 
 class Identity(BaseModel):
     link_id: int = Field(gt=0, lt=2**63)
+
+
+ChatName = Annotated[str, StringConstraints(
+    strip_whitespace=True, min_length=1, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$",
+)]
+
+
+class ChatIdentity(BaseModel):
+    first_name: ChatName
+    last_name: ChatName
+    phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9][0-9 -]{6,17}$")]
+    personal_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{1,20}$")]
 
 
 class Action(BaseModel):
@@ -156,10 +168,11 @@ def requires_review(status, intake_message, answers):
 def request_detail(request_id: int, request: Request):
     with connect() as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        require_session(db, request, ADMIN_COOKIE, access="view")
+        session = require_session(db, request, ADMIN_COOKIE, access="view")
         row = get_request(db, request_id)
         form = db.execute(
-            """SELECT r.answers, r.intake_message, f.definition, f.version, e.deleted FROM requests r
+            """SELECT r.answers, r.intake_message, f.definition, f.version, e.deleted, a.chat_phone, a.personal_number
+               FROM requests r LEFT JOIN requester_accounts a ON a.id = r.requester_id
                JOIN event_types e ON e.id = r.event_type_id
                JOIN form_versions f ON f.id = r.form_version_id WHERE r.id = %s""", (request_id,)
         ).fetchone()
@@ -178,6 +191,8 @@ def request_detail(request_id: int, request: Request):
             answers.insert(0, {"label": t("chat.request_content"), "kind": "long_text", "value": form["intake_message"]})
         return {**row, "version": form["version"], "history": history, "allowed_statuses": allowed,
                 "answers": answers,
+                "chat_phone": form["chat_phone"] if session["role"] != "viewer" else None,
+                "personal_number": form["personal_number"] if session["role"] != "viewer" else None,
                 "review_fields": form["definition"] if review else None}
 
 
@@ -243,7 +258,8 @@ def chat_actor(db, request):
     if not token:
         return None
     return db.execute("""
-        SELECT id AS account_id, person_id FROM requester_accounts WHERE chat_token_hash = %s
+        SELECT id AS account_id, person_id, personal_number
+        FROM requester_accounts WHERE chat_token_hash = %s
     """, (digest(token),)).fetchone()
 
 
@@ -251,28 +267,48 @@ def chat_actor(db, request):
 def web_chat(request: Request):
     with connect() as db:
         actor = chat_actor(db, request)
-        return bot.view(db, actor["account_id"] if actor else None)
+        if not actor or actor["personal_number"] is None:
+            return {"step": "identify", "revision": 0}
+        return bot.view(db, actor["account_id"])
+
+
+@app.post("/api/chat/identity")
+def identify_chat(body: ChatIdentity, request: Request, response: Response):
+    require_origin(request)
+    name = f"{body.first_name} {body.last_name}"
+    phone = body.phone.replace(" ", "").replace("-", "")
+    if not 7 <= len(phone.lstrip("+")) <= 15:
+        raise http_error(422, "errors.invalid_input")
+    with connect() as db:
+        actor = chat_actor(db, request)
+        if actor:
+            updated = db.execute("""
+                UPDATE requester_accounts SET chat_phone = %s, personal_number = %s
+                WHERE id = %s AND personal_number IS NULL RETURNING person_id
+            """, (phone, body.personal_number, actor["account_id"])).fetchone()
+            if updated:
+                db.execute("UPDATE people SET name = %s WHERE id = %s", (name, updated["person_id"]))
+            account_id = actor["account_id"]
+        else:
+            token = secrets.token_urlsafe(32)
+            person = db.execute("INSERT INTO people (name) VALUES (%s) RETURNING id", (name,)).fetchone()
+            account = db.execute("""
+                INSERT INTO requester_accounts (person_id, chat_token_hash, chat_phone, personal_number)
+                VALUES (%s, %s, %s, %s) RETURNING id
+            """, (person["id"], digest(token), phone, body.personal_number)).fetchone()
+            account_id = account["id"]
+            response.set_cookie(CHAT_COOKIE, token, max_age=CHAT_COOKIE_AGE, httponly=True,
+                                samesite="strict", secure=enabled("COOKIE_SECURE"), path="/api/chat")
+        return bot.view(db, account_id)
 
 
 @app.post("/api/chat/actions")
-def web_chat_action(body: Action, request: Request, response: Response):
+def web_chat_action(body: Action, request: Request):
     require_origin(request)
     with connect() as db:
         actor = chat_actor(db, request)
-        if not actor:
-            if body.revision != 0 or body.action not in {"menu", "start", "lookup"}:
-                raise http_error(409, "errors.conversation_changed")
-            if body.action != "start":
-                return {"revision": 0, "step": "lookup", "requests": []} if body.action == "lookup" else bot.view(db, None)
-            token = secrets.token_urlsafe(32)
-            person = db.execute("INSERT INTO people (name) VALUES (%s) RETURNING id",
-                                (t("chat.guest"),)).fetchone()
-            actor = db.execute("""
-                INSERT INTO requester_accounts (person_id, chat_token_hash) VALUES (%s, %s)
-                RETURNING id AS account_id, person_id
-            """, (person["id"], digest(token))).fetchone()
-            response.set_cookie(CHAT_COOKIE, token, max_age=CHAT_COOKIE_AGE, httponly=True,
-                                samesite="strict", secure=enabled("COOKIE_SECURE"), path="/api/chat")
+        if not actor or actor["personal_number"] is None:
+            raise http_error(403, "chat.identify")
         return bot.apply(db, actor, body.action, body.revision, body.value, body.message)
 
 

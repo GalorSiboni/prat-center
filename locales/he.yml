@@ -12,6 +12,8 @@ app:
   title: "מרכז פרט | ניהול בקשות"
 
 audit:
+  phone_link_changed: "עדכון שיוך מספר טלפון"
+  delivery_settings_changed: "עדכון הגדרות התראות"
   action: "פעולה"
   activity: "פעילות"
   actor: "משתמש שביצע את הפעולה"
@@ -62,7 +64,12 @@ branding:
 chat:
   web_title: "צ׳אט פניות"
   web_conversation: "שיחה"
-  guest: "פונה מהצ׳אט"
+  identify: "כדי להתחיל, הזינו את פרטי הפונה."
+  first_name: "שם פרטי"
+  last_name: "שם משפחה"
+  phone: "מספר טלפון"
+  personal_number: "מספר אישי"
+  continue: "המשך"
   guest_lookup: "כאן מופיעות הפניות שנפתחו מהדפדפן הזה."
   answer_placeholder: "כתיבת תשובה"
   back_to_menu: "לתפריט הראשי"
@@ -88,7 +95,7 @@ chat:
   skip: "דילוג"
   test_conversation: "שיחת בדיקה"
   test_phone: "מספר טלפון לבדיקה"
-  title: "סימולטור WhatsApp"
+  title: "סימולטור צ׳אט"
   unavailable: "לא נמצאה בקשה זמינה."
   updated_at: "עדכון אחרון · {date}"
 
@@ -302,29 +309,3 @@ accounts:
   role_saved: "הרשאת המשתמש נשמרה."
   approved_without_email: "אושר ללא אימות מייל"
   verification_requested: "בקשת שליחה חוזרת של מייל אימות"
-
-delivery:
-  title: "מכסות והתראות"
-  alert_email: "מייל לקבלת התראות"
-  alert_email_hint: "הזינו את כתובת המייל שאיתה פתחתם את חשבון Resend."
-  saved: "כתובת ההתראות נשמרה."
-  whatsapp: "הודעות WhatsApp החודש"
-  email_day: "מיילים היום"
-  email_month: "מיילים החודש"
-  quota_alert_subject: "שירות WhatsApp הושהה במרכז פרט"
-  quota_alert_body: "שירות WhatsApp הגיע ל־950 ניסיונות שליחה בחודש והושהה עד איפוס המכסה. אפשר להמשיך לעבוד דרך האתר."
-  settings_changed: "עדכון הגדרות התראות"
-
-whatsapp:
-  menu: "איך אפשר לעזור?"
-  select: "בחרו את סוג האירוע."
-  show_choices: "הצגת אפשרויות"
-  back: "חזרה לתפריט"
-  describe_request: "תארו את הפנייה במילים שלכם, עד 2,000 תווים."
-  unlinked: "המספר הזה אינו מקושר לחשבון במרכז פרט. יש לפנות למנהל המערכת."
-  unsupported: "בחרו אחת מהאפשרויות בהודעה האחרונה או שלחו הודעת טקסט."
-  lookup: "בחרו פנייה לצפייה בסטטוס."
-  person_phone: "מספר WhatsApp מקושר"
-  phone_hint: "מספר בפורמט בינלאומי, לדוגמה +972501234567"
-  phone_used: "המספר כבר מקושר לאדם אחר."
-  phone_updated: "עדכון שיוך מספר WhatsApp"
