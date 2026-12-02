@@ -11,7 +11,7 @@ import { Admin } from './admin';
 import { AccountAccess, type Role } from './accounts';
 import { Simulator } from './simulator';
 import { api, errorText } from './api';
-import { Brand, logoUrl, type Branding } from './branding';
+import { Brand, backgroundUrl, logoUrl, type Branding } from './branding';
 import './style.css';
 
 dayjs.locale('he');
@@ -56,6 +56,7 @@ function App() {
     setRole(value);
     if (!value) setMenuOpen(false);
   }
+  const background = backgroundUrl(branding);
   const brand = <Brand name={branding?.name} logo={logoUrl(branding)} />;
   const desktopSidebar = role !== null && !mobile;
   const navigation = role && <>
@@ -97,7 +98,9 @@ function App() {
         styles={{ body: { display: 'flex', flexDirection: 'column', padding: '12px 14px' } }}>
         {navigation}
       </Drawer>}
-      <main className="workspace">{guestChat ? <Simulator guest /> : simulator ? <Simulator /> :
+      <main className="workspace">
+        {background && <img src={background} className="workspace-background" alt="" />}
+        {guestChat ? <Simulator guest /> : simulator ? <Simulator /> :
         accountPage ? <AccountAccess /> :
           <Admin path={path} onRole={updateRole} branding={branding} onBrandingUpdate={setBranding}
             sidebarActions={sidebarActions} brandError={brandError} reloadBranding={loadBranding} />}</main>

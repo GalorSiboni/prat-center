@@ -54,6 +54,7 @@ branding:
   image_read_error: "לא הצלחנו לקרוא את התמונה"
   loading: "טוען הגדרות מיתוג"
   logo: "לוגו"
+  background_logo: "לוגו לרקע"
   name_and_logo: "שם ולוגו"
   remove_logo: "הסרת לוגו"
   replace_logo: "החלפת לוגו"

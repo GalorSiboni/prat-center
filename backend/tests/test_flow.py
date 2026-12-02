@@ -334,7 +334,7 @@ def test_workspace_branding(demo, monkeypatch, tmp_path):
     app, owner = demo
     public = browser(app)
     assert public.get("/api/branding").json() == {
-        "name": "", "has_logo": False, "logo_revision": None,
+        "name": "", "has_logo": False, "logo_revision": None, "background_revision": None,
     }
     route = "/api/admin/branding"
     assert public.put(route, json={"name": "צוות פרט"}).status_code == 401
@@ -343,7 +343,10 @@ def test_workspace_branding(demo, monkeypatch, tmp_path):
     assert client.put(route, json={"name": "צוות פרט", "logo_action": "replace", "logo": "PHN2Zz4="}).status_code == 422
 
     png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR8sAAAAASUVORK5CYII="
-    result = client.put(route, json={"name": " צוות פרט ", "logo_action": "replace", "logo": png})
+    result = client.put(route, json={
+        "name": " צוות פרט ", "logo_action": "replace", "logo": png,
+        "background_action": "replace", "background_logo": png,
+    })
     assert result.status_code == 200, result.text
     assert result.json()["name"] == "צוות פרט"
     assert result.json()["has_logo"]
@@ -356,7 +359,13 @@ def test_workspace_branding(demo, monkeypatch, tmp_path):
     assert public.get("/api/branding").json()["name"] == "צוות חדש"
     assert client.put(route, json={"name": "", "logo_action": "remove"}).json()["has_logo"] is False
     assert public.get("/api/branding/logo").status_code == 404
-    assert [entry["action"] for entry in client.get("/api/admin/audit-logs").json()["rows"]].count("branding_updated") == 3
+    assert result.json()["background_revision"]
+    background = public.get("/api/branding/background")
+    assert background.content == logo.content
+    assert background.headers["content-type"] == "image/png"
+    assert client.put(route, json={"name": "", "background_action": "remove"}).json()["background_revision"] is None
+    assert public.get("/api/branding/background").status_code == 404
+    assert [entry["action"] for entry in client.get("/api/admin/audit-logs").json()["rows"]].count("branding_updated") == 4
 
 
 def test_audit_page_sizes(demo):

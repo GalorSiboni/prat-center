@@ -3,11 +3,15 @@ import { useState } from 'react';
 import { Alert, Button, Card, Form, Input, Space, Spin, Typography, Upload } from 'antd';
 import { api, errorText } from './api';
 
-export type Branding = { name: string; has_logo: boolean; logo_revision: string | null };
+export type Branding = { name: string; has_logo: boolean; logo_revision: string | null; background_revision: string | null };
 const MAX_LOGO_BYTES = 1024 * 1024;
 
 export function logoUrl(branding: Branding | null) {
   return branding?.has_logo ? '/api/branding/logo?v=' + branding.logo_revision : undefined;
+}
+
+export function backgroundUrl(branding: Branding | null) {
+  return branding?.background_revision ? '/api/branding/background?v=' + branding.background_revision : undefined;
 }
 
 export function Brand({ name, logo }: { name?: string; logo?: string }) {
@@ -41,13 +45,16 @@ function BrandingForm({ csrf, branding, onUpdate }: {
 }) {
   const [name, setName] = useState(branding.name);
   const [pendingLogo, setPendingLogo] = useState<string | null>();
+  const [pendingBackground, setPendingBackground] = useState<string | null>();
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const logo = pendingLogo === undefined ? logoUrl(branding) : pendingLogo ?? undefined;
 
-  async function selectFile(file: File) {
+  const background = pendingBackground === undefined ? backgroundUrl(branding) : pendingBackground ?? undefined;
+
+  async function selectFile(file: File, setImage: (value: string) => void) {
     setError('');
     setSaved(false);
     if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > MAX_LOGO_BYTES) {
@@ -60,7 +67,7 @@ function BrandingForm({ csrf, branding, onUpdate }: {
       const image = new Image();
       image.src = url;
       await image.decode().catch(() => { throw new Error(t('branding.image_decode_error')); });
-      setPendingLogo(url);
+      setImage(url);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -76,19 +83,41 @@ function BrandingForm({ csrf, branding, onUpdate }: {
       const updated = await api<Branding>('/admin/branding', {
         method: 'PUT', csrf, body: {
           name,
-          logo_action: pendingLogo === undefined ? 'keep' : pendingLogo === null ? 'remove' : 'replace',
+          logo_action: imageAction(pendingLogo),
           logo: pendingLogo?.split(',')[1],
+          background_action: imageAction(pendingBackground),
+          background_logo: pendingBackground?.split(',')[1],
         },
       });
       onUpdate(updated);
       setName(updated.name);
       setPendingLogo(undefined);
+      setPendingBackground(undefined);
       setSaved(true);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
       setBusy(false);
     }
+  }
+
+  function imageAction(image: string | null | undefined) {
+    return image === undefined ? 'keep' : image === null ? 'remove' : 'replace';
+  }
+
+  function imageField(label: string, image: string | undefined, setImage: (value: string | null) => void) {
+    return <Form.Item label={label} extra={t('branding.accepted_formats')}>
+      <Space wrap>
+        <Upload accept="image/png,image/jpeg" showUploadList={false} disabled={reading || busy}
+          beforeUpload={file => { void selectFile(file, setImage); return false; }}>
+          <Button loading={reading}>{image ? t('branding.replace_logo') : t('branding.choose_logo')}</Button>
+        </Upload>
+        {image && <Button disabled={reading || busy} onClick={() => {
+          setImage(null);
+          setSaved(false);
+        }}>{t('branding.remove_logo')}</Button>}
+      </Space>
+    </Form.Item>;
   }
 
   return <>
@@ -104,23 +133,18 @@ function BrandingForm({ csrf, branding, onUpdate }: {
               setSaved(false);
             }} />
           </Form.Item>
-          <Form.Item label={t('branding.logo')} extra={t('branding.accepted_formats')}>
-            <Space wrap>
-              <Upload accept="image/png,image/jpeg" showUploadList={false} disabled={reading || busy}
-                beforeUpload={file => { void selectFile(file); return false; }}>
-                <Button loading={reading}>{logo ? t('branding.replace_logo') : t('branding.choose_logo')}</Button>
-              </Upload>
-              {logo && <Button disabled={reading || busy} onClick={() => {
-                setPendingLogo(null);
-                setSaved(false);
-              }}>{t('branding.remove_logo')}</Button>}
-            </Space>
-          </Form.Item>
+          {imageField(t('branding.logo'), logo, setPendingLogo)}
+          {imageField(t('branding.background_logo'), background, setPendingBackground)}
           <Button type="primary" htmlType="submit" loading={busy}
-            disabled={reading || (name === branding.name && pendingLogo === undefined)}>{t('branding.save_changes')}</Button>
+            disabled={reading || (name === branding.name && pendingLogo === undefined && pendingBackground === undefined)}>{t('branding.save_changes')}</Button>
         </Form>
       </Card>
-      <Card title={t('common.preview')}><Brand name={name.trim()} logo={logo} /></Card>
+      <Card title={t('common.preview')}>
+        <Brand name={name.trim()} logo={logo} />
+        {background && <div className="branding-background-preview">
+          <img src={background} className="workspace-background" alt="" />
+        </div>}
+      </Card>
     </div>
   </>;
 }

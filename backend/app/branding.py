@@ -19,6 +19,8 @@ class BrandingUpdate(BaseModel):
     name: str = Field(max_length=60)
     logo_action: Literal["keep", "remove", "replace"] = "keep"
     logo: str | None = Field(default=None, max_length=4 * ((MAX_LOGO_BYTES + 2) // 3))
+    background_action: Literal["keep", "remove", "replace"] = "keep"
+    background_logo: str | None = Field(default=None, max_length=4 * ((MAX_LOGO_BYTES + 2) // 3))
 
 
 def decode_logo(encoded):
@@ -38,7 +40,7 @@ def decode_logo(encoded):
 def branding(db):
     return db.execute("""
         SELECT name, (logo_data IS NOT NULL OR (NOT %s AND logo_key IS NOT NULL)) AS has_logo,
-               logo_key AS logo_revision
+               logo_key AS logo_revision, md5(background_logo_data) AS background_revision
         FROM workspace_branding WHERE id
     """, (enabled("BRANDING_IN_DATABASE"),)).fetchone()
 
@@ -69,12 +71,30 @@ def read_logo():
                     headers={"X-Content-Type-Options": "nosniff"})
 
 
+@router.get("/api/branding/background")
+def read_background():
+    with connect() as db:
+        row = db.execute("""
+            SELECT background_logo_data, background_logo_type FROM workspace_branding WHERE id
+        """).fetchone()
+    if row["background_logo_data"] is None:
+        raise http_error(404, "errors.logo_absent")
+    return Response(row["background_logo_data"], media_type=row["background_logo_type"],
+                    headers={"X-Content-Type-Options": "nosniff"})
+
+
 @router.put("/api/admin/branding")
 def update_branding(body: BrandingUpdate, request: Request):
     with connect() as db:
         admin = require_session(db, request, ADMIN_COOKIE, write=True)
         if "\x00" in body.name:
             raise http_error(422, "errors.invalid_name")
+        if body.background_action != "keep":
+            background, media_type = (decode_logo(body.background_logo)
+                                      if body.background_action == "replace" else (None, None))
+            db.execute("""
+                UPDATE workspace_branding SET background_logo_data = %s, background_logo_type = %s WHERE id
+            """, (background, media_type))
         if body.logo_action == "keep":
             db.execute("UPDATE workspace_branding SET name = %s WHERE id", (body.name.strip(),))
         else:
