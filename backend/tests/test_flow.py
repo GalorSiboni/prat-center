@@ -256,8 +256,9 @@ def test_workspace_publication_intake_and_audit_filters(demo):
     app, owner = demo
     client = admin(app)
     people = client.get("/api/admin/people").json()
-    assert client.patch(f"/api/admin/people/{people[0]['id']}", json={"name": "נועה בדיקה"}).status_code == 200
-    person = client.post("/api/admin/people", json={"name": "יעל בדיקה"}).json()
+    assert client.patch(f"/api/admin/people/{people[0]['id']}", json={"first_name": "נועה", "last_name": "בדיקה", "personal_number": "0012345", "unit": "בדיקה"}).status_code == 200
+    assert client.post("/api/admin/people", json={"name": "יעל בדיקה"}).status_code == 422
+    person = client.post("/api/admin/people", json={"first_name": "יעל", "last_name": "בדיקה", "personal_number": "0012345", "unit": "בדיקה"}).json()
     fields = [
         {"id": "note", "kind": "long_text", "label": "הערות"},
         {"id": "amount", "kind": "number", "label": "סכום"},
@@ -520,12 +521,12 @@ def test_signup_approval_and_decline(demo, monkeypatch):
         "answers": {"recipient": "מזכירות", "language": "he"},
     }
     assert user.post("/api/admin/requests", json=submission).status_code == 403
-    assert user.post("/api/admin/people", json={"name": "משתמש"}).status_code == 403
+    assert user.post("/api/admin/people", json={"first_name": "משתמש", "last_name": "בדיקה", "personal_number": "0012345", "unit": "בדיקה"}).status_code == 403
     assert dashboard.patch(route, json={"role": "creator"}).status_code == 200
     created = user.post("/api/admin/requests", json=submission)
     assert created.status_code == 201, created.text
     assert user.delete(f"/api/admin/requests/{created.json()['id']}").status_code == 403
-    assert user.post("/api/admin/people", json={"name": "משתמש"}).status_code == 403
+    assert user.post("/api/admin/people", json={"first_name": "משתמש", "last_name": "בדיקה", "personal_number": "0012345", "unit": "בדיקה"}).status_code == 403
 
     pending = browser(app)
     pending_email = "pending@example.invalid"
@@ -559,8 +560,8 @@ def test_guest_chat_creates_and_lists_only_its_browser_requests(demo):
     state = visitor.get(route + "/conversation").json()
     assert state["step"] == "identify"
     assert visitor.post(route + "/actions", json={"action": "start", "revision": 0}).status_code == 403
-    details = {"first_name": "נועה", "last_name": "לוי", "phone": "050-1234567", "personal_number": "0012345"}
-    assert visitor.post(route + "/identity", json={**details, "phone": "050----"}).status_code == 422
+    details = {"first_name": "נועה", "last_name": "לוי", "personal_number": "0012345", "unit": "יחידת בדיקה"}
+    assert visitor.post(route + "/identity", json={**details, "unit": " "}).status_code == 422
     state = visitor.post(route + "/identity", json=details).json()
     assert state["step"] == "menu"
     assert visitor.post(route + "/actions", json={"action": "start", "revision": 0},
@@ -579,7 +580,7 @@ def test_guest_chat_creates_and_lists_only_its_browser_requests(demo):
     assert request["status"] == "pending_review"
     assert request["person"] == "נועה לוי"
     detail = dashboard.get(f"/api/admin/requests/{request['id']}").json()
-    assert detail["chat_phone"] == "0501234567"
+    assert detail["unit"] == "יחידת בדיקה"
     assert detail["personal_number"] == "0012345"
     assert visitor.get(route + "/conversation").json() == state
     for name in ("menu", "lookup"):

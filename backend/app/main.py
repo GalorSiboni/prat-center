@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import Error, errors
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field
 
 from .i18n import LocalizedHTTPError, http_error, t
 from . import bot
@@ -20,7 +20,7 @@ from .branding import router as branding_router
 from .config import enabled
 from .db import audit, connect
 from .forms import validate_answers
-from .workspace import REQUESTS, Status, router as workspace_router
+from .workspace import REQUESTS, PersonDetails, Status, insert_person, update_person, router as workspace_router
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -49,18 +49,6 @@ class StatusChange(BaseModel):
 
 class Identity(BaseModel):
     link_id: int = Field(gt=0, lt=2**63)
-
-
-ChatName = Annotated[str, StringConstraints(
-    strip_whitespace=True, min_length=1, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$",
-)]
-
-
-class ChatIdentity(BaseModel):
-    first_name: ChatName
-    last_name: ChatName
-    phone: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9][0-9 -]{6,17}$")]
-    personal_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{1,20}$")]
 
 
 class Action(BaseModel):
@@ -171,8 +159,10 @@ def request_detail(request_id: int, request: Request):
         session = require_session(db, request, ADMIN_COOKIE, access="view")
         row = get_request(db, request_id)
         form = db.execute(
-            """SELECT r.answers, r.intake_message, f.definition, f.version, e.deleted, a.chat_phone, a.personal_number
-               FROM requests r LEFT JOIN requester_accounts a ON a.id = r.requester_id
+            """SELECT r.answers, r.intake_message, f.definition, f.version, e.deleted, a.chat_phone,
+                      COALESCE(p.personal_number, a.personal_number) AS personal_number, p.unit
+               FROM requests r JOIN people p ON p.id = r.person_id
+               LEFT JOIN requester_accounts a ON a.id = r.requester_id
                JOIN event_types e ON e.id = r.event_type_id
                JOIN form_versions f ON f.id = r.form_version_id WHERE r.id = %s""", (request_id,)
         ).fetchone()
@@ -193,7 +183,7 @@ def request_detail(request_id: int, request: Request):
                 "answers": answers,
                 "chat_phone": form["chat_phone"] if session["role"] != "viewer" else None,
                 "personal_number": form["personal_number"] if session["role"] != "viewer" else None,
-                "review_fields": form["definition"] if review else None}
+                "unit": form["unit"], "review_fields": form["definition"] if review else None}
 
 
 @app.delete("/api/admin/requests/{request_id}")
@@ -258,8 +248,9 @@ def chat_actor(db, request):
     if not token:
         return None
     return db.execute("""
-        SELECT id AS account_id, person_id, personal_number
-        FROM requester_accounts WHERE chat_token_hash = %s
+        SELECT a.id AS account_id, a.person_id, p.unit
+        FROM requester_accounts a JOIN people p ON p.id = a.person_id
+        WHERE a.chat_token_hash = %s
     """, (digest(token),)).fetchone()
 
 
@@ -267,35 +258,29 @@ def chat_actor(db, request):
 def web_chat(request: Request):
     with connect() as db:
         actor = chat_actor(db, request)
-        if not actor or actor["personal_number"] is None:
+        if not actor or actor["unit"] is None:
             return {"step": "identify", "revision": 0}
         return bot.view(db, actor["account_id"])
 
 
 @app.post("/api/chat/identity")
-def identify_chat(body: ChatIdentity, request: Request, response: Response):
+def identify_chat(body: PersonDetails, request: Request, response: Response):
     require_origin(request)
-    name = f"{body.first_name} {body.last_name}"
-    phone = body.phone.replace(" ", "").replace("-", "")
-    if not 7 <= len(phone.lstrip("+")) <= 15:
-        raise http_error(422, "errors.invalid_input")
     with connect() as db:
         actor = chat_actor(db, request)
         if actor:
-            updated = db.execute("""
-                UPDATE requester_accounts SET chat_phone = %s, personal_number = %s
-                WHERE id = %s AND personal_number IS NULL RETURNING person_id
-            """, (phone, body.personal_number, actor["account_id"])).fetchone()
-            if updated:
-                db.execute("UPDATE people SET name = %s WHERE id = %s", (name, updated["person_id"]))
+            db.execute("SELECT pg_advisory_xact_lock(%s)", (actor["person_id"],))
+            actor = chat_actor(db, request)
+            if actor["unit"] is None:
+                update_person(db, actor["person_id"], body)
             account_id = actor["account_id"]
         else:
             token = secrets.token_urlsafe(32)
-            person = db.execute("INSERT INTO people (name) VALUES (%s) RETURNING id", (name,)).fetchone()
+            person = insert_person(db, body)
             account = db.execute("""
-                INSERT INTO requester_accounts (person_id, chat_token_hash, chat_phone, personal_number)
-                VALUES (%s, %s, %s, %s) RETURNING id
-            """, (person["id"], digest(token), phone, body.personal_number)).fetchone()
+                INSERT INTO requester_accounts (person_id, chat_token_hash)
+                VALUES (%s, %s) RETURNING id
+            """, (person["id"], digest(token))).fetchone()
             account_id = account["id"]
             response.set_cookie(CHAT_COOKIE, token, max_age=CHAT_COOKIE_AGE, httponly=True,
                                 samesite="strict", secure=enabled("COOKIE_SECURE"), path="/api/chat")
@@ -307,7 +292,7 @@ def web_chat_action(body: Action, request: Request):
     require_origin(request)
     with connect() as db:
         actor = chat_actor(db, request)
-        if not actor or actor["personal_number"] is None:
+        if not actor or actor["unit"] is None:
             raise http_error(403, "chat.identify")
         return bot.apply(db, actor, body.action, body.revision, body.value, body.message)
 

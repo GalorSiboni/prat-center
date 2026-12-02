@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from psycopg import errors
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 from .i18n import http_error, t
 from .auth import ADMIN_COOKIE, require_session
@@ -39,6 +39,43 @@ class Named(BaseModel):
         if not value.strip() or "\x00" in value:
             raise ValueError(t("errors.invalid_name"))
         return value.strip()
+
+
+PersonName = Annotated[str, StringConstraints(
+    strip_whitespace=True, min_length=1, max_length=60, pattern=r"^[^\x00-\x1f\x7f]+$",
+)]
+PersonUnit = Annotated[str, StringConstraints(
+    strip_whitespace=True, min_length=1, max_length=120, pattern=r"^[^\x00-\x1f\x7f]+$",
+)]
+
+
+class PersonDetails(BaseModel):
+    first_name: PersonName
+    last_name: PersonName
+    personal_number: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[0-9]{1,20}$")]
+    unit: PersonUnit
+
+    def record(self):
+        return {"name": f"{self.first_name} {self.last_name}", **self.model_dump()}
+
+
+PERSON_FIELDS = "id, name, first_name, last_name, personal_number, unit"
+
+
+def insert_person(db, details):
+    return db.execute(f"""
+        INSERT INTO people (name, first_name, last_name, personal_number, unit)
+        VALUES (%(name)s, %(first_name)s, %(last_name)s, %(personal_number)s, %(unit)s)
+        RETURNING {PERSON_FIELDS}
+    """, details.record()).fetchone()
+
+
+def update_person(db, person_id, details):
+    return db.execute(f"""
+        UPDATE people SET name = %(name)s, first_name = %(first_name)s,
+            last_name = %(last_name)s, personal_number = %(personal_number)s, unit = %(unit)s
+        WHERE id = %(id)s RETURNING {PERSON_FIELDS}
+    """, {"id": person_id, **details.record()}).fetchone()
 
 
 class Draft(Named):
@@ -127,25 +164,25 @@ def dashboard(request: Request):
 @router.get("/people")
 def list_people(request: Request):
     with connect() as db:
-        require_session(db, request, ADMIN_COOKIE, access="view")
-        return db.execute("SELECT id, name FROM people ORDER BY name, id").fetchall()
+        session = require_session(db, request, ADMIN_COOKIE, access="view")
+        fields = "id, name" if session["role"] == "viewer" else PERSON_FIELDS
+        return db.execute(f"SELECT {fields} FROM people ORDER BY name, id").fetchall()
 
 
 @router.post("/people", status_code=201)
-def add_person(body: Named, request: Request):
+def add_person(body: PersonDetails, request: Request):
     with connect() as db:
         admin = require_session(db, request, ADMIN_COOKIE, write=True)
-        row = db.execute("INSERT INTO people (name) VALUES (%s) RETURNING id, name", (body.name,)).fetchone()
+        row = insert_person(db, body)
         audit(db, "admin", admin["admin_id"], "person_created", row["id"])
         return row
 
 
 @router.patch("/people/{person_id}")
-def edit_person(person_id: RecordId, body: Named, request: Request):
+def edit_person(person_id: RecordId, body: PersonDetails, request: Request):
     with connect() as db:
         admin = require_session(db, request, ADMIN_COOKIE, write=True)
-        row = db.execute("UPDATE people SET name = %s WHERE id = %s RETURNING id, name",
-                         (body.name, person_id)).fetchone()
+        row = update_person(db, person_id, body)
         if not row:
             raise http_error(404, "errors.person_not_found")
         audit(db, "admin", admin["admin_id"], "person_updated", person_id)

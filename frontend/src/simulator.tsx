@@ -1,3 +1,4 @@
+import { PersonFields, type PersonDetails } from './person-details';
 import { t } from './i18n';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Form, Input, Select, Space, Spin, Typography } from 'antd';
@@ -67,7 +68,7 @@ export function Simulator({ guest = false }: { guest?: boolean }) {
     }
   }
 
-  async function identify(values: { first_name: string; last_name: string; phone: string; personal_number: string }) {
+  async function identify(values: PersonDetails) {
     setBusy(true);
     setError('');
     try {
@@ -133,15 +134,7 @@ export function Simulator({ guest = false }: { guest?: boolean }) {
           </div>)}
         {state.step === 'identify' && <Form layout="vertical" className="full-width" onFinish={identify}>
           <div className="bubble">{t('chat.identify')}</div>
-          {(['first_name', 'last_name', 'phone', 'personal_number'] as const).map(field => {
-            const numeric = field === 'phone' || field === 'personal_number';
-            return <Form.Item key={field} label={t('chat.' + field)} name={field}
-              rules={[{ required: true, whitespace: true, message: t('errors.invalid_input') }]}>
-              <Input dir={numeric ? 'ltr' : undefined} inputMode={numeric ? 'tel' : undefined}
-                autoComplete={{ first_name: 'given-name', last_name: 'family-name', phone: 'tel', personal_number: 'off' }[field]}
-                maxLength={numeric ? 20 : 60} />
-            </Form.Item>;
-          })}
+          <PersonFields />
           <Button type="primary" htmlType="submit" loading={busy}>{t('chat.continue')}</Button>
         </Form>}
         {state.step === 'menu' && <>

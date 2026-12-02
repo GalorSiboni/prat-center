@@ -65,10 +65,7 @@ chat:
   web_title: "צ׳אט פניות"
   web_conversation: "שיחה"
   identify: "כדי להתחיל, הזינו את פרטי הפונה."
-  first_name: "שם פרטי"
-  last_name: "שם משפחה"
   phone: "מספר טלפון"
-  personal_number: "מספר אישי"
   continue: "המשך"
   guest_lookup: "כאן מופיעות הפניות שנפתחו מהדפדפן הזה."
   answer_placeholder: "כתיבת תשובה"
@@ -242,6 +239,11 @@ pagination:
   rows_per_page: "שורות בעמוד"
 
 people:
+  first_name: "שם פרטי"
+  last_name: "שם משפחה"
+  personal_number: "מספר אישי"
+  invalid_personal_number: "יש להזין מספר אישי בספרות בלבד."
+  unit: "יחידה"
   edit_details: "עריכת פרטים"
   empty: "אין אנשים להצגה"
   full_name: "שם מלא"

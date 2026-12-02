@@ -1,3 +1,4 @@
+import { PersonFields, type PersonDetails } from './person-details';
 import { t } from './i18n';
 import { useEffect, useState } from 'react';
 import { DeleteOutlined } from '@ant-design/icons';
@@ -162,14 +163,14 @@ export function AuditLogs() {
 }
 
 export function People({ csrf, canManage }: { csrf: string; canManage: boolean }) {
-  const [items, setItems] = useState<Person[]>([]);
-  const [editing, setEditing] = useState<Person | 'new' | null>(null);
+  const [items, setItems] = useState<(Person & Partial<PersonDetails>)[]>([]);
+  const [editing, setEditing] = useState<(Person & Partial<PersonDetails>) | 'new' | null>(null);
   const [loading, setLoading] = useState(true);
   const pagination = useTablePagination(items, loading);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saveError, setSaveError] = useState('');
-  const [form] = Form.useForm<{ name: string }>();
+  const [form] = Form.useForm<PersonDetails>();
   async function load() {
     setLoading(true);
     setError('');
@@ -178,12 +179,21 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
     finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
-  function open(item: Person | 'new') {
+  function open(item: (Person & Partial<PersonDetails>) | 'new') {
     setSaveError('');
-    form.setFieldsValue({ name: item === 'new' ? '' : item.name });
+    form.resetFields();
+    if (item !== 'new') {
+      const [firstName, ...lastName] = item.name.split(' ');
+      form.setFieldsValue({
+        first_name: item.first_name ?? firstName,
+        last_name: item.last_name ?? lastName.join(' '),
+        personal_number: item.personal_number ?? '',
+        unit: item.unit ?? '',
+      });
+    }
     setEditing(item);
   }
-  async function save(values: { name: string }) {
+  async function save(values: PersonDetails) {
     if (!editing) return;
     setSaving(true);
     setSaveError('');
@@ -203,6 +213,7 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
       <Table rowKey="id" dataSource={pagination.rows} loading={loading} pagination={false} footer={() => pagination.footer} columns={[
         { title: t('common.name'), dataIndex: 'name' },
         ...(canManage ? [
+          { title: t('people.unit'), dataIndex: 'unit' },
           { title: t('common.actions'), render: (_: unknown, row: Person) =>
             <Button type="link" onClick={() => open(row)}>{t('common.edit')}</Button> },
         ] : []),
@@ -212,9 +223,7 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
       okText={t('common.save')} cancelText={t('common.cancel')} confirmLoading={saving} onCancel={() => { if (!saving) setEditing(null); }} forceRender>
       {saveError && <Alert className="notice" type="error" showIcon message={saveError} />}
       <Form layout="vertical" form={form} onFinish={save}>
-        <Form.Item label={t('people.full_name')} name="name" rules={[{ required: true, whitespace: true, message: t('people.name_required') }]}>
-          <Input maxLength={120} />
-        </Form.Item>
+        <PersonFields />
       </Form>
     </Modal>
   </>;

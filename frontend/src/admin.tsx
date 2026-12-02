@@ -23,6 +23,7 @@ type Detail = Row & {
   version: number;
   chat_phone: string | null;
   personal_number: string | null;
+  unit: string | null;
   answers: Answer[];
   allowed_statuses: Status[];
   review_fields: Field[] | null;
@@ -314,8 +315,9 @@ function Requests({ csrf, role, onLogout }: { csrf: string; role: Role; onLogout
         <Descriptions column={1} size="small" items={[
           { key: 'person', label: t('common.name'), children: detail.person },
           ...(detail.chat_phone ? [{ key: 'phone', label: t('chat.phone'), children: <bdi dir="ltr">{detail.chat_phone}</bdi> }] : []),
-          ...(detail.personal_number ? [{ key: 'personal-number', label: t('chat.personal_number'),
+          ...(detail.personal_number ? [{ key: 'personal-number', label: t('people.personal_number'),
             children: <bdi dir="ltr">{detail.personal_number}</bdi> }] : []),
+          ...(detail.unit ? [{ key: 'unit', label: t('people.unit'), children: detail.unit }] : []),
           { key: 'event', label: t('events.type'), children: <Space>{detail.event_type}<InactiveEvent active={detail.event_active} /></Space> },
           { key: 'status', label: t('common.status'), children: <StatusTag status={detail.status} /> },
           { key: 'date', label: t('requests.created_at'), children: formatDate(detail.created_at) },
