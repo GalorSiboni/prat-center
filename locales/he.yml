@@ -312,3 +312,12 @@ accounts:
   role_saved: "הרשאת המשתמש נשמרה."
   approved_without_email: "אושר ללא אימות מייל"
   verification_requested: "בקשת שליחה חוזרת של מייל אימות"
+
+
+exports:
+  button: "ייצוא לאקסל"
+  download: "הורדת קובץ"
+  failed: "ייצוא הקובץ נכשל. נסו שוב."
+  created_at: "תאריך יצירה"
+  old_status: "סטטוס קודם"
+  new_status: "סטטוס חדש"

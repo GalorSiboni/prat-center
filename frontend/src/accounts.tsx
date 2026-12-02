@@ -1,3 +1,4 @@
+import { ExcelExport } from './excel-export';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Form, Input, Popconfirm, Select, Space, Table, Tabs, Typography } from 'antd';
 import { api, errorText } from './api';
@@ -73,7 +74,10 @@ export function UserAccounts({ csrf }: { csrf: string }) {
     finally { setBusy(undefined); }
   }
   function accountTable(pagination: typeof users, awaiting: boolean) {
-    return <Table rowKey="id" loading={loading} dataSource={pagination.rows} pagination={false}
+    return <>
+      <div className="notice"><ExcelExport path="/admin/accounts" filename={awaiting ? 'pending-accounts' : 'users'}
+        filters={{ pending: awaiting }} /></div>
+      <Table rowKey="id" loading={loading} dataSource={pagination.rows} pagination={false}
       footer={() => pagination.footer} scroll={{ x: 560 }}
       locale={{ emptyText: <NoResults text={t(awaiting ? 'accounts.pending_empty' : 'accounts.empty')} /> }}
       columns={[
@@ -100,7 +104,8 @@ export function UserAccounts({ csrf }: { csrf: string }) {
             </Popconfirm>}
           </Space>;
         } },
-      ]} />;
+      ]} />
+    </>;
   }
   return <Card title={t('accounts.title')} extra={
     <Button onClick={load} loading={loading} disabled={busy !== undefined}>{t('common.refresh')}</Button>}>

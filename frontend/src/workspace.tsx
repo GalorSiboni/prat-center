@@ -1,3 +1,4 @@
+import { ExcelExport } from './excel-export';
 import { PersonFields, type PersonDetails } from './person-details';
 import { t } from './i18n';
 import { useEffect, useState } from 'react';
@@ -120,7 +121,8 @@ export function AuditLogs() {
     setFilters(values);
   }
   return <>
-    <Heading title={t('audit.title')} />
+    <Heading title={t('audit.title')} action={<ExcelExport path="/admin/audit-logs" filename="audit-log"
+      filters={{ actor: filters.actor, event_type_id: filters.event_type_id }} dates={filters} />} />
     {optionsError && <Alert className="notice" type="error" showIcon message={optionsError} />}
     <Card className="notice">
       <Form form={form} layout="vertical" onFinish={applyFilters}>
@@ -207,12 +209,14 @@ export function People({ csrf, canManage }: { csrf: string; canManage: boolean }
     finally { setSaving(false); }
   }
   return <>
-    <Heading title={t('people.title')} action={canManage && <Button type="primary" onClick={() => open('new')}>{t('audit.person_created')}</Button>} />
+    <Heading title={t('people.title')} action={<Space wrap><ExcelExport path="/admin/people" filename="people" />{canManage && <Button type="primary" onClick={() => open('new')}>{t('audit.person_created')}</Button>}</Space>} />
     {error && <Alert className="notice" type="error" message={error} showIcon />}
     <Card className="table-card" styles={{ body: { padding: 0 } }}>
       <Table rowKey="id" dataSource={pagination.rows} loading={loading} pagination={false} footer={() => pagination.footer} columns={[
         { title: t('common.name'), dataIndex: 'name' },
         ...(canManage ? [
+          { title: t('people.personal_number'), dataIndex: 'personal_number',
+            render: (value: string | null) => value ? <bdi dir="ltr">{value}</bdi> : '—' },
           { title: t('people.unit'), dataIndex: 'unit' },
           { title: t('common.actions'), render: (_: unknown, row: Person) =>
             <Button type="link" onClick={() => open(row)}>{t('common.edit')}</Button> },
@@ -329,7 +333,7 @@ export function EventTypes({ csrf, canManage }: { csrf: string; canManage: boole
     finally { setBusy(false); }
   }
   return <>
-    <Heading title={t('events.title')} action={canManage && <Button type="primary" onClick={() => open('new')}>{t('events.new')}</Button>} />
+    <Heading title={t('events.title')} action={<Space wrap><ExcelExport path="/admin/event-types" filename="event-types" />{canManage && <Button type="primary" onClick={() => open('new')}>{t('events.new')}</Button>}</Space>} />
     {deleteResult && <Alert type="success" className="notice" showIcon message={deleteResult} />}
     {error && <Alert type="error" className="notice" showIcon message={error} />}
     <Card className="table-card" styles={{ body: { padding: 0 } }}>

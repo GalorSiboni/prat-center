@@ -600,6 +600,36 @@ def test_guest_chat_creates_and_lists_only_its_browser_requests(demo):
     assert other.post(route + "/actions", json={"action": "lookup", "revision": 0}).json()["requests"] == []
 
 
+def test_excel_exports_respect_dates_and_keep_personal_numbers(demo):
+    from datetime import datetime
+    from io import BytesIO
+    from zipfile import ZipFile
+    from zoneinfo import ZoneInfo
+
+    app, _ = demo
+    client = admin(app)
+    today = datetime.now(ZoneInfo("Asia/Jerusalem")).date().isoformat()
+    person = {
+        "first_name": "=1+1", "last_name": "בדיקה", "personal_number": "0012345", "unit": "בדיקה",
+    }
+    assert client.post("/api/admin/people", json=person).status_code == 201
+    params = {"download": "true", "from_date": today, "to_date": today}
+    for route in ("requests", "people", "event-types", "audit-logs", "accounts"):
+        sheet = client.get("/api/admin/" + route, params=params)
+        assert sheet.status_code == 200, sheet.text
+        assert sheet.headers["content-disposition"].endswith('.xlsx"')
+        with ZipFile(BytesIO(sheet.content)) as workbook:
+            assert workbook.read("xl/worksheets/sheet1.xml")
+            if route == "people":
+                assert b"<f" not in workbook.read("xl/worksheets/sheet1.xml")
+                assert b"0012345" in workbook.read("xl/sharedStrings.xml")
+    excluded = client.get("/api/admin/people", params={**params, "from_date": "2000-01-01", "to_date": "2000-01-01"})
+    with ZipFile(BytesIO(excluded.content)) as workbook:
+        assert b"0012345" not in workbook.read("xl/sharedStrings.xml")
+    assert client.get("/api/admin/audit-logs", params={**params, "from_date": "9998-01-01"}).status_code == 422
+    assert browser(app).get("/api/admin/audit-logs", params=params).status_code == 401
+
+
 def test_hosted_logo_survives_without_a_local_file(demo, monkeypatch, tmp_path):
     monkeypatch.setenv("BRANDING_IN_DATABASE", "true")
     monkeypatch.setenv("BRANDING_DIR", str(tmp_path))

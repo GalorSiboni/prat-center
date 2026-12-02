@@ -1,3 +1,4 @@
+import { ExcelExport } from './excel-export';
 import { isolateReference, t } from './i18n';
 import { useEffect, useRef, useState } from 'react';
 import { DeleteOutlined } from '@ant-design/icons';
@@ -249,6 +250,8 @@ function Requests({ csrf, role, onLogout }: { csrf: string; role: Role; onLogout
     <div className="screen-heading">
       <Typography.Title level={1}>{t('requests.incoming')}</Typography.Title>
       <Space wrap>
+        <ExcelExport path="/admin/requests" filename="requests"
+          filters={{ status: filters.status, event_type_id: filters.eventType, q: filters.query }} />
         <Button onClick={refresh} loading={loading}>{t('common.refresh')}</Button>
         {role !== 'viewer' && <Button type="primary" onClick={() => setCreating(true)}>{t('requests.create')}</Button>}
       </Space>

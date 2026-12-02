@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Request
@@ -5,7 +6,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from .auth import ADMIN_COOKIE, hash_password, require_origin, require_session
 from .db import audit, connect
-from .i18n import http_error
+from .exports import date_filter, date_params, dated, excel
+from .i18n import http_error, t
 
 router = APIRouter(prefix="/api")
 EMAIL_PATTERN = r"^[^\s@<>]+@[^\s@<>.]+(?:\.[^\s@<>.]+)+$"
@@ -37,13 +39,23 @@ def signup(body: Signup, request: Request):
 
 
 @router.get("/admin/accounts")
-def list_accounts(request: Request):
+def list_accounts(request: Request, from_date: date | None = None, to_date: date | None = None,
+                  download: bool = False, pending: bool | None = None):
     with connect() as db:
         require_session(db, request, ADMIN_COOKIE)
-        return db.execute("""
-            SELECT id, username AS email, role FROM admins
-            WHERE role IN ('pending', 'viewer', 'creator') ORDER BY username
-        """).fetchall()
+        rows = db.execute(f"""
+            SELECT id, username AS email, role, created_at FROM admins
+            WHERE role IN ('pending', 'viewer', 'creator')
+              AND (%(pending)s::boolean IS NULL OR (role = 'pending') = %(pending)s)
+              AND {date_filter("created_at")}
+            ORDER BY username
+        """, {"pending": pending, **date_params(from_date, to_date)}).fetchall()
+        if download:
+            return excel("pending-accounts" if pending else "users",
+                         ["accounts.email", "accounts.role", "exports.created_at"],
+                         ((r["email"], t("accounts.awaiting_approval" if r["role"] == "pending" else "accounts." + r["role"]),
+                           dated(r["created_at"])) for r in rows))
+        return rows
 
 
 @router.patch("/admin/accounts/{account_id}")
