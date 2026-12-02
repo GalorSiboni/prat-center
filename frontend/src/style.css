@@ -8,7 +8,7 @@ body { margin: 0; }
 .brand { margin-bottom: 30px; }
 .sidebar .ant-menu, .mobile-sidebar .ant-menu { border-inline-end: 0 !important; }
 .workspace { position: relative; isolation: isolate; padding: clamp(18px, 4vw, 52px); min-width: 0; }
-.workspace-background { position: absolute; z-index: -1; inset-block-start: min(10vh, 80px); inset-inline: 0; margin-inline: auto; width: min(74%, 620px); height: min(58vh, 620px); object-fit: contain; opacity: .14; pointer-events: none; }
+.workspace-background { position: absolute; z-index: -1; inset-block-start: min(10vh, 80px); inset-inline: 0; margin-inline: auto; width: min(92%, 920px); height: min(78vh, 860px); object-fit: contain; opacity: .25; pointer-events: none; }
 .branding-background-preview { position: relative; isolation: isolate; min-height: 168px; margin-top: 16px; background: #edf2f5; border-radius: 8px; }
 .branding-background-preview .workspace-background { inset-block-start: 10px; height: 148px; }
 .screen-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
@@ -17,6 +17,18 @@ body { margin: 0; }
 .login-card h1.ant-typography { font-size: 1.75rem; margin-top: 0; }
 .notice { margin-bottom: 16px; }
 .table-card { overflow: hidden; }
+.workspace:has(> .workspace-background) .ant-card:has(.ant-table-wrapper) {
+  background: rgb(255 255 255 / 58%);
+}
+.workspace:has(> .workspace-background) .ant-table,
+.workspace:has(> .workspace-background) .ant-table-tbody > tr > td.ant-table-cell-fix-start,
+.workspace:has(> .workspace-background) .ant-table-tbody > tr > td.ant-table-cell-fix-end {
+  background: transparent;
+}
+.workspace:has(> .workspace-background) .ant-table-thead > tr > th,
+.workspace:has(> .workspace-background) .ant-table-tbody > tr > td.ant-table-cell-row-hover {
+  background: rgb(247 250 251 / 82%);
+}
 .row-link { padding-inline: 0; }
 .reference { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 650; }
 .status-tag { font-size: .875rem; }
