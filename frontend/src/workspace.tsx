@@ -76,6 +76,8 @@ const actionNames: Record<string, string> = {
   person_created: t('audit.person_created'), person_updated: t('audit.person_updated'), branding_updated: t('audit.branding_updated'),
   account_verification_requested: t('accounts.verification_requested'),
   account_role_changed: t('accounts.role_changed'), delivery_settings_changed: t('delivery.settings_changed'),
+  account_approved: t('accounts.approve'), account_declined: t('accounts.decline'),
+  account_approved_without_email: t('accounts.approved_without_email'),
   phone_link_changed: t('whatsapp.phone_updated'),
 };
 

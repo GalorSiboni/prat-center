@@ -488,51 +488,30 @@ def test_admin_can_soft_delete_pending_and_existing_requests(demo):
     ]
 
 
-def test_signup_verification_and_approval(demo, monkeypatch):
-    from app import accounts
-
-    app, owner = demo
-    deliveries = []
-    monkeypatch.setenv("RESEND_API_KEY", "test")
-    monkeypatch.setenv("EMAIL_FROM", "test@example.invalid")
-    monkeypatch.setattr(accounts, "send_email", lambda *parts: deliveries.append(parts) or True)
+def test_signup_approval_and_decline(demo, monkeypatch):
+    app, _ = demo
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("EMAIL_FROM", raising=False)
     user = browser(app)
     credentials = {"username": "reader@example.invalid", "password": "a-long-password"}
-    assert user.post("/api/auth/signup", json={"email": credentials["username"], "password": credentials["password"]}).status_code == 202
-    assert user.post("/api/auth/login", json=credentials).status_code == 403
-    [delivery] = deliveries
-    assert delivery[0] == credentials["username"]
-    retry = user.post("/api/auth/signup", json={"email": credentials["username"], "password": credentials["password"]})
-    assert retry.status_code == 429
-    assert retry.json()["code"] == "accounts.email_retry_later"
-    assert len(deliveries) == 1
-    token = delivery[2].split("#token=")[1][:43]
-    assert len(token) == 43
+    signup = {"email": credentials["username"], "password": credentials["password"]}
+    assert user.post("/api/auth/signup", json=signup).status_code == 202
+    assert user.post("/api/auth/signup", json=signup).status_code == 202
+    login = user.post("/api/auth/login", json=credentials)
+    assert login.status_code == 403 and login.json()["code"] == "accounts.pending"
 
     dashboard = admin(app)
     [account] = dashboard.get("/api/admin/accounts").json()
+    assert account["role"] == "pending"
     route = f"/api/admin/accounts/{account['id']}"
-    resend = route + "/verification"
-    assert dashboard.patch(route, json={"role": "viewer"}).status_code == 409
-    assert user.post(resend).status_code == 401
-    assert dashboard.post(resend).status_code == 429
-    with psycopg.connect(owner) as db:
-        db.execute("UPDATE admins SET verification_sent_at = now() - interval '6 minutes' WHERE id = %s",
-                   (account["id"],))
-    assert dashboard.post(resend).status_code == 200
-    assert len(deliveries) == 2
-    assert user.post("/api/auth/verify", json={"token": token}).status_code == 422
-    token = deliveries[-1][2].split("#token=")[1][:43]
-    assert user.post("/api/auth/verify", json={"token": token}).status_code == 200
-    assert user.post("/api/auth/verify", json={"token": token}).status_code == 422
-    assert user.post("/api/auth/login", json=credentials).status_code == 403
+    assert user.patch(route, json={"role": "viewer"}).status_code == 401
     assert dashboard.patch(route, json={"role": "viewer"}).status_code == 200
+    assert dashboard.patch(route, json={"role": "declined"}).status_code == 409
     login = user.post("/api/auth/login", json=credentials)
     assert login.json()["role"] == "viewer"
     user.headers["X-CSRF-Token"] = login.json()["csrf"]
     assert user.get("/api/admin/dashboard").status_code == 200
     assert user.get("/api/admin/accounts").status_code == 403
-    assert user.post(resend).status_code == 403
     assert user.patch(route, json={"role": "creator"}).status_code == 403
     person = dashboard.get("/api/admin/people").json()[0]
     event = dashboard.get("/api/admin/event-types").json()[0]
@@ -541,11 +520,32 @@ def test_signup_verification_and_approval(demo, monkeypatch):
         "answers": {"recipient": "מזכירות", "language": "he"},
     }
     assert user.post("/api/admin/requests", json=submission).status_code == 403
+    assert user.post("/api/admin/people", json={"name": "משתמש"}).status_code == 403
     assert dashboard.patch(route, json={"role": "creator"}).status_code == 200
     created = user.post("/api/admin/requests", json=submission)
     assert created.status_code == 201, created.text
     assert user.delete(f"/api/admin/requests/{created.json()['id']}").status_code == 403
     assert user.post("/api/admin/people", json={"name": "משתמש"}).status_code == 403
+
+    pending = browser(app)
+    pending_email = "pending@example.invalid"
+    assert pending.post("/api/auth/signup", json={
+        "email": pending_email, "password": credentials["password"],
+    }).status_code == 202
+    pending_id = next(row["id"] for row in dashboard.get("/api/admin/accounts").json()
+                      if row["email"] == pending_email)
+    pending_route = f"/api/admin/accounts/{pending_id}"
+    decision = {"role": "declined"}
+    assert user.patch(pending_route, json=decision).status_code == 403
+    assert dashboard.patch(pending_route, json=decision).status_code == 200
+    assert all(row["id"] != pending_id for row in dashboard.get("/api/admin/accounts").json())
+    assert pending.post("/api/auth/signup", json={
+        "email": pending_email, "password": credentials["password"],
+    }).status_code == 202
+    login = pending.post("/api/auth/login", json={**credentials, "username": pending_email})
+    assert login.status_code == 403 and login.json()["code"] == "accounts.declined"
+    actions = [row["action"] for row in dashboard.get("/api/admin/audit-logs").json()["rows"]]
+    assert {"account_approved", "account_declined"} <= set(actions)
 
 
 def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
@@ -617,7 +617,7 @@ def test_whatsapp_signature_intake_and_hard_quota(demo, monkeypatch):
     assert (usage["whatsapp"], usage["email_day"], usage["email_month"]) == (950, 95, 2850)
     assert client.post("/api/auth/signup", json={
         "email": "quota@example.invalid", "password": "a-long-password",
-    }).status_code == 429
+    }).status_code == 202
 
 
 def test_hosted_logo_survives_without_a_local_file(demo, monkeypatch, tmp_path):

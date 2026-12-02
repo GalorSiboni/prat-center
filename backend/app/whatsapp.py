@@ -80,7 +80,7 @@ def claim_alert(db, period):
     if usage(db, "whatsapp_alert", period):
         return None
     email = db.execute("SELECT alert_email FROM workspace_branding WHERE id").fetchone()["alert_email"]
-    if email and reserve_email(db, alert=True):
+    if email and reserve_email(db):
         reserve(db, "whatsapp_alert", period, 1)
         return email
     return None

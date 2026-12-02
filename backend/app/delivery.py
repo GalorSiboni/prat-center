@@ -36,17 +36,16 @@ def mail_configured():
     return bool(os.getenv("RESEND_API_KEY") and os.getenv("EMAIL_FROM"))
 
 
-def reserve_email(db, *, alert=False):
+def reserve_email(db):
     if not mail_configured():
         return False
     day, month = periods("UTC")
     db.execute("SELECT pg_advisory_xact_lock(461209)")
     limits = (("email_day", day), ("email_month", month))
-    reserve_for_alert = 0 if alert else 1
-    if any(usage(db, key, period) >= EMAIL_LIMITS[key] - reserve_for_alert for key, period in limits):
+    if any(usage(db, key, period) >= EMAIL_LIMITS[key] for key, period in limits):
         return False
     for key, period in limits:
-        reserve(db, key, period, EMAIL_LIMITS[key] - reserve_for_alert)
+        reserve(db, key, period, EMAIL_LIMITS[key])
     return True
 
 

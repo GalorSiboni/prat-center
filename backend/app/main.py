@@ -111,6 +111,8 @@ def login(body: Login, request: Request, response: Response):
             raise http_error(401, "errors.invalid_credentials")
         if admin["role"] == "pending":
             raise http_error(403, "accounts.pending")
+        if admin["role"] == "declined":
+            raise http_error(403, "accounts.declined")
         return {**create_session(db, request, response, ADMIN_COOKIE, admin_id=admin["id"]),
                 "role": admin["role"]}
 

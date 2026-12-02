@@ -19,7 +19,7 @@ document.title = t('app.title');
 document.querySelector('meta[name="description"]')?.setAttribute('content', t('app.description'));
 const path = window.location.pathname.replace(/\/$/, '') || '/';
 const simulator = path === '/simulator' && import.meta.env.DEV;
-const accountPage = path === '/signup' || path === '/verify-email';
+const accountPage = path === '/signup';
 const narrowScreen = window.matchMedia('(max-width: 760px)');
 const pages = [
   { path: '/', label: t('dashboard.title') },
@@ -97,7 +97,7 @@ function App() {
         {navigation}
       </Drawer>}
       <main className="workspace">{simulator ? <Simulator /> :
-        accountPage ? <AccountAccess verify={path === '/verify-email'} /> :
+        accountPage ? <AccountAccess /> :
           <Admin path={path} onRole={updateRole} branding={branding} onBrandingUpdate={setBranding}
             sidebarActions={sidebarActions} brandError={brandError} reloadBranding={loadBranding} />}</main>
     </Layout>
